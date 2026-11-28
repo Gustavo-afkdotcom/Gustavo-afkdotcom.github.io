@@ -14,6 +14,9 @@
   #gear{position:fixed;top:calc(14px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.15);
         background:rgba(0,0,0,.45);color:#ddd;font-size:22px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   #gear.hide{display:none}
+  #pen{position:fixed;top:calc(66px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.15);
+        background:rgba(0,0,0,.45);color:#ddd;font-size:22px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  #pen.hide{display:none}
   #panel{position:fixed;left:0;right:0;bottom:0;max-height:74vh;overflow-y:auto;background:rgba(14,16,20,.94);color:#e8ecef;border-top:1px solid #2a3038;
         border-radius:20px 20px 0 0;padding:6px 18px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .3s ease;
         backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);touch-action:pan-y;font-size:15px}
@@ -55,6 +58,7 @@
 <body>
 <canvas id="c"></canvas>
 <button id="gear" aria-label="Ajustes">⚙</button>
+<button id="pen" aria-label="Dibujar">✎</button>
 <div id="hint">Inclina el cel · arrastra las figuras · mantén presionado o usa ⚙ para ajustes</div>
 <div id="toast"></div>
 <div id="tools">
@@ -127,7 +131,7 @@
   <div class="note">El fluido salta con los golpes graves de la música. El micrófono se pide cada vez que abres la página.</div>
 
   <h2>Pantalla</h2>
-  <div class="row"><button class="chip" id="t-gear">Mostrar botón ⚙</button></div>
+  <div class="row"><button class="chip" id="t-gear">Mostrar botones ⚙ y ✎</button></div>
   <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
   <div class="acts">
     <button class="btn" id="b-reset">Reiniciar fluido</button>
@@ -704,7 +708,7 @@ function stir(x, y, dx, dy) {
       vx[i] += (ax / d) * f * 1.2 + dx * f * .25; vy[i] += (ay / d) * f * 1.2 + dy * f * .25; }
   }
 }
-let drawing = false, dTool = 'pen', dSize = 0, dLast = null;
+let drawing = false, dTool = 'pen', dSize = 1, dLast = null;
 const tools = document.getElementById('tools');
 function ledAt(cx, cy) { return [Math.floor(cx * DPR / cw), Math.floor(cy * DPR / ch)]; }
 function paint(lx, ly) {
@@ -725,7 +729,7 @@ function paintLine(a, b) {   // línea 4-conectada: sin huecos diagonales por do
   }
 }
 function setDrawMode(on) {
-  drawing = on; tools.classList.toggle('show', on); gear.classList.toggle('hide', on || !C.gear);
+  drawing = on; tools.classList.toggle('show', on); gear.classList.toggle('hide', on || !C.gear); $('pen').classList.toggle('hide', on || !C.gear);
   if (on) { closePanel(); hideHint(); toast('Dibuja con el dedo · lo que pintas es sólido'); } else drawSave();
   refreshTools();
 }
@@ -886,10 +890,11 @@ function rasterize() {
     if (hasB || hasC) {
       const sd = shp[id];
       let sb = 0;
-      if (sd < -1e5) sb = 1;
+      let solid = false;
+      if (sd < -1e5) { sb = 1; solid = true; }
       else if (cont) { const a = Math.abs(sd); if (a < edge) sb = .55 * (1 - a / edge * .5); }
-      else if (sd < 0) sb = sd > -edge ? 1 : .8;
-      if (sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
+      else if (sd < 0) { sb = sd > -edge ? 1 : .8; solid = true; }
+      if (solid || sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
     }
     const o = id * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = b * 255;
     if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5) occ++; }
@@ -1049,6 +1054,7 @@ $('b-savetheme').addEventListener('click', () => {
   saveMyThemes(); buildPanel(); toast('Guardado como ' + name);
 });
 $('b-draw').addEventListener('click', () => setDrawMode(true));
+$('pen').addEventListener('click', () => setDrawMode(true));
 $('b-clear2').addEventListener('click', () => { clearDrawing(); toast('Dibujo borrado'); });
 $('d-pen').addEventListener('click', () => { dTool = 'pen'; refreshTools(); });
 $('d-erase').addEventListener('click', () => { dTool = 'erase'; refreshTools(); });
@@ -1087,14 +1093,14 @@ function buildPanel() {
   toggle('t-off', 'off', drawStatic);
   toggle('t-clock', 'clock', () => initSim());
   toggle('t-c24', 'c24', () => buildClock(true));
-  toggle('t-gear', 'gear', () => gear.classList.toggle('hide', !C.gear));
+  toggle('t-gear', 'gear', () => { gear.classList.toggle('hide', !C.gear); $('pen').classList.toggle('hide', !C.gear); });
   const ta = $('t-audio'); ta.classList.toggle('on', AU.on); ta.onclick = () => AU.on ? stopAudio() : startAudio();
   $('g-mix').classList.toggle('dim', !C.mix);
   $('g-shape').classList.toggle('dim', !hasShapes());
   $('g-clock').classList.toggle('dim', !C.clock);
   $('t-c24').classList.toggle('dim', !C.clock);
 }
-gear.classList.toggle('hide', !C.gear);
+gear.classList.toggle('hide', !C.gear); $('pen').classList.toggle('hide', !C.gear);
 
 // ================= Aviso =================
 let hintTimer;
