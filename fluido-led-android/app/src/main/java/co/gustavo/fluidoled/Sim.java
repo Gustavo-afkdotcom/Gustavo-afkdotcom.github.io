@@ -888,6 +888,10 @@ public final class Sim {
         float ux = -gx / gm, uy = -gy / gm;
         int off = (Math.abs(uy) > .38f ? (int) Math.signum(uy) * cols : 0) + (Math.abs(ux) > .38f ? (int) Math.signum(ux) : 0);
         int[] CC = toRGB(C.ccolor, P), SC = toRGB(C.scolor, P), HI = P.rainbow ? WHITE : P.hi;
+        // color de los hoyos: el complementario del reloj, aclarado para que resalte sobre él
+        int[] HC = rgb(Math.round((255 - CC[0]) * .6f + 102), Math.round((255 - CC[1]) * .6f + 102), Math.round((255 - CC[2]) * .6f + 102));
+        int sat = Math.max(CC[0], Math.max(CC[1], CC[2])) - Math.min(CC[0], Math.min(CC[1], CC[2]));
+        if (sat < 70) HC = rgb(255, 214, 0);   // reloj blanco o gris: hoyos amarillos
         float edge = Math.max(lw, lh) * .6f;
         int avail = 0, occ = 0;
         for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
@@ -910,9 +914,10 @@ public final class Sim {
             }
             if (hasB || hasC) {
                 float sd = shp[id], sb = 0; boolean solid = false;
-                if (sd < -2.5e6f) {                                       // hoyo: un LED tenue que palpita
-                    float pulse = .38f + .17f * (float) Math.sin(tClock * 4);
-                    if (b < pulse) { r = CC[0]; g = CC[1]; bl = CC[2]; b = pulse; }
+                if (sd < -2.5e6f) {                                       // hoyo: brilla en el color opuesto al del reloj y palpita
+                    float sp = creature == BALA ? 12 : 5;                  // con la bola en juego palpita más rápido
+                    float pulse = .72f + .28f * (float) Math.sin(tClock * sp);
+                    r = HC[0]; g = HC[1]; bl = HC[2]; b = pulse;
                     sd = 1; sb = 0;
                 }
                 if (sd < -1e5f) { sb = 1; solid = true; }
