@@ -14,50 +14,82 @@
   #gear{position:fixed;top:calc(14px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.15);
         background:rgba(0,0,0,.45);color:#ddd;font-size:22px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   #gear.hide{display:none}
-  #panel{position:fixed;left:0;right:0;bottom:0;max-height:72vh;overflow-y:auto;background:rgba(14,16,20,.94);color:#e8ecef;border-top:1px solid #2a3038;
+  #panel{position:fixed;left:0;right:0;bottom:0;max-height:74vh;overflow-y:auto;background:rgba(14,16,20,.94);color:#e8ecef;border-top:1px solid #2a3038;
         border-radius:20px 20px 0 0;padding:6px 18px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .3s ease;
         backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);touch-action:pan-y;font-size:15px}
   #panel.open{transform:none}
   #panel .grab{width:40px;height:4px;border-radius:2px;background:#444;margin:6px auto 10px}
-  #panel h3{font-size:12px;font-weight:600;color:#8a949e;margin:16px 0 8px;letter-spacing:.02em}
+  #panel h3{font-size:12px;font-weight:600;color:#8a949e;margin:18px 0 8px;letter-spacing:.02em}
+  #panel h2{font-size:14px;font-weight:700;color:#ff9a4d;margin:22px 0 4px;padding-top:12px;border-top:1px solid #262b31}
   .row{display:flex;flex-wrap:wrap;gap:8px}
   .chip{border:1px solid #333a42;background:#1b1f25;color:#dfe5ea;border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer;min-height:38px}
   .chip.on{background:#ff7a1a;border-color:#ff7a1a;color:#111;font-weight:600}
   .sw{width:38px;height:38px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
   .sw.on{border-color:#fff;box-shadow:0 0 0 2px #ff7a1a}
-  .sl{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:10px;margin:6px 0}
+  .sl{display:grid;grid-template-columns:7.5em 1fr 3.2em;align-items:center;gap:10px;margin:6px 0}
   .sl span:last-child{text-align:right;color:#aab;font-variant-numeric:tabular-nums}
   input[type=range]{width:100%;accent-color:#ff7a1a;height:28px}
-  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
   .btn{flex:1;min-width:120px;min-height:44px;border-radius:12px;border:1px solid #333a42;background:#1b1f25;color:#eee;font-size:15px;cursor:pointer}
   .btn.main{background:#ff7a1a;border-color:#ff7a1a;color:#111;font-weight:600}
   .note{font-size:12px;color:#7f8a94;margin-top:6px}
-  #toast{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);background:#ff7a1a;color:#111;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none}
+  .dim{opacity:.4}
+  #toast{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);background:#ff7a1a;color:#111;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:86vw;word-break:break-all}
   #toast.show{opacity:1}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <button id="gear" aria-label="Ajustes">⚙</button>
-<div id="hint">Inclina el cel · arrastra la figura · mantén presionado o usa ⚙ para ajustes</div>
+<div id="hint">Inclina el cel · arrastra las figuras · mantén presionado o usa ⚙ para ajustes</div>
 <div id="toast"></div>
 <div id="panel" aria-label="Ajustes">
   <div class="grab"></div>
   <h3>Fluido</h3><div class="row" id="o-fluid"></div>
   <h3>Color</h3><div class="row" id="o-color"></div>
-  <h3>LEDs</h3><div class="row" id="o-led"></div>
+
+  <h2>Segundo fluido (no se mezcla)</h2>
+  <div class="sl"><span>Proporción</span><input id="s-mix" type="range" min="0" max="70" step="5"><span id="v-mix"></span></div>
+  <div id="g-mix">
+    <h3>Color del segundo fluido</h3><div class="row" id="o-color2"></div>
+    <div class="note">Es más liviano: flota encima del primero, como aceite sobre agua.</div>
+  </div>
+
+  <h2>LEDs</h2>
+  <div class="row" id="o-led"></div>
   <div class="sl"><span>Columnas</span><input id="s-cols" type="range" min="10" max="64" step="1"><span id="v-cols"></span></div>
   <div class="sl"><span>Filas</span><input id="s-rows" type="range" min="0" max="140" step="1"><span id="v-rows"></span></div>
   <div class="sl"><span>Resplandor</span><input id="s-glow" type="range" min="0" max="100" step="1"><span id="v-glow"></span></div>
   <div class="row" style="margin-top:6px"><button class="chip" id="t-off">LEDs apagados visibles</button></div>
-  <h3>Cantidad y movimiento</h3>
+
+  <h2>Cantidad y movimiento</h2>
   <div class="sl"><span>Cantidad</span><input id="s-fill" type="range" min="10" max="80" step="1"><span id="v-fill"></span></div>
   <div class="sl"><span>Gravedad</span><input id="s-grav" type="range" min="20" max="250" step="5"><span id="v-grav"></span></div>
-  <h3>Figura</h3><div class="row" id="o-shape"></div>
-  <h3>Comportamiento de la figura</h3><div class="row" id="o-mode"></div>
-  <div class="sl"><span>Tamaño</span><input id="s-size" type="range" min="10" max="80" step="1"><span id="v-size"></span></div>
-  <h3>Color de la figura</h3><div class="row" id="o-scolor"></div>
-  <div class="row" style="margin-top:14px"><button class="chip" id="t-gear">Mostrar botón ⚙</button></div>
+
+  <h2>Figuras</h2>
+  <div class="row" id="o-shape"></div>
+  <div id="g-shape">
+    <div class="sl"><span>Cuántas</span><input id="s-nshapes" type="range" min="1" max="4" step="1"><span id="v-nshapes"></span></div>
+    <div class="sl"><span>Tamaño</span><input id="s-size" type="range" min="10" max="80" step="1"><span id="v-size"></span></div>
+    <h3>Comportamiento</h3><div class="row" id="o-mode"></div>
+  </div>
+
+  <h2>Reloj</h2>
+  <div class="row"><button class="chip" id="t-clock">Mostrar la hora</button><button class="chip" id="t-c24">Formato 24 h</button></div>
+  <div id="g-clock">
+    <div class="sl"><span>Tamaño</span><input id="s-csize" type="range" min="30" max="100" step="5"><span id="v-csize"></span></div>
+    <div class="note">Los números son sólidos: el fluido choca con ellos.</div>
+  </div>
+
+  <h3>Color de figuras y reloj</h3><div class="row" id="o-scolor"></div>
+
+  <h2>Sonido</h2>
+  <div class="row"><button class="chip" id="t-audio">Reaccionar al sonido (micrófono)</button></div>
+  <div class="sl"><span>Sensibilidad</span><input id="s-asens" type="range" min="20" max="200" step="10"><span id="v-asens"></span></div>
+  <div class="note">El fluido salta con los golpes graves de la música. El micrófono se pide cada vez que abres la página.</div>
+
+  <h2>Pantalla</h2>
+  <div class="row"><button class="chip" id="t-gear">Mostrar botón ⚙</button></div>
   <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
   <div class="acts">
     <button class="btn" id="b-reset">Reiniciar fluido</button>
@@ -96,35 +128,38 @@ const MODES = {flota:'Flota', hunde:'Se hunde', fijo:'Obstáculo fijo', recipien
 const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
-const DEF = {fluid:'agua', color:'cian', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100, shape:'ninguna', mode:'flota', size:30, scolor:'blanco', gear:1};
+const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, asens:100, gear:1};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) Object.assign(C, sv); } catch (e) {}
 const Q = new URLSearchParams(location.search);
 for (const k in DEF) if (Q.has(k)) C[k] = typeof DEF[k] === 'number' ? +Q.get(k) : Q.get(k);
 if (Q.has('p')) C.color = Q.get('p');
-if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color]) C.color = DEF.color;
+for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
+if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color]) C.color = DEF.color; if (!PALS[C.color2]) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
 if (!MODES[C.mode]) C.mode = DEF.mode; if (!(C.scolor in SCOLORS)) C.scolor = DEF.scolor;
+C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
 function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(C)); } catch (e) {} }
 
 // ================= Canvas =================
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 const [small, sctx] = mk(), [layer, lctx] = mk(), [offGrid, octx] = mk(), [mask, mctx] = mk(), [shine, shctx] = mk();
-let W, H, DPR, cols, rows, cw, ch, img;   // cw/ch: tamaño de LED en px de pantalla (dispositivo)
+let W, H, DPR, cols, rows, cw, ch, img;
 
 // ================= Simulación =================
 const WW = 300; let WH = 600;
 const h = 13, GMAG = 0.32, SUB = 2, PR = 2.2, SPACING = 6.2;
-let N = 0, px, py, vx, vy, ox_, oy_, avx, avy;
+const LIGHT_G = .55, LIGHT_M = .7;           // segundo fluido: más liviano
+let N = 0, px, py, vx, vy, ox_, oy_, avx, avy, T;
 let gx = 0, gy = GMAG, sgx = 0, sgy = GMAG;
 let gridCols, gridRows, cellStart, cellCount, cellIdx, pCell;
 let F = FLUIDS[C.fluid];
 
-// figura (cuerpo rígido)
-const B = {on:false, x:0, y:0, vx:0, vy:0, a:0, w:0, s:40, M:1, drag:false, tx:0, ty:0};
-
+// ---- figuras (cuerpos rígidos) ----
+let bodies = [], BS = 40, BM = 1;
 const dot2 = (x, y) => x * x + y * y;
 function sdfLocal(x, y, s) {
   switch (C.shape) {
@@ -132,7 +167,7 @@ function sdfLocal(x, y, s) {
     case 'cuadro': { const b = s * .86, dx = Math.abs(x) - b, dy = Math.abs(y) - b;
       return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0); }
     case 'anillo': return Math.abs(Math.hypot(x, y) - s * .78) - s * .22;
-    case 'corazon': { const sc = s * 1.75; let X = Math.abs(x / sc), Y = -y / sc + .55;
+    case 'corazon': { const sc = s * 1.75; const X = Math.abs(x / sc), Y = -y / sc + .55;
       let d;
       if (Y + X > 1) d = Math.sqrt(dot2(X - .25, Y - .75)) - Math.SQRT2 / 4;
       else { const m = .5 * Math.max(X + Y, 0); d = Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * Math.sign(X - Y); }
@@ -151,40 +186,110 @@ function sdfLocal(x, y, s) {
   }
   return 1e9;
 }
-function sdfWorld(x, y) {
-  const dx = x - B.x, dy = y - B.y, c = Math.cos(-B.a), s = Math.sin(-B.a);
-  return sdfLocal(dx * c - dy * s, dx * s + dy * c, B.s);
+function sdfBody(b, x, y) {
+  const dx = x - b.x, dy = y - b.y, c = Math.cos(-b.a), s = Math.sin(-b.a);
+  return sdfLocal(dx * c - dy * s, dx * s + dy * c, BS);
 }
+function sdfShapes(x, y) { let d = 1e9; for (const b of bodies) { const v = sdfBody(b, x, y); if (v < d) d = v; } return d; }
 const SHAPE_AREA = {circulo:Math.PI, cuadro:2.96, anillo:2.14, corazon:2.4, estrella:1.15, triangulo:1.25};
-const isContainer = () => B.on && C.mode === 'recipiente';
-const isDynamic = () => B.on && (C.mode === 'flota' || C.mode === 'hunde');
+const hasShapes = () => C.shape !== 'ninguna';
+const isContainer = () => hasShapes() && C.mode === 'recipiente';
+const isDynamic = () => hasShapes() && (C.mode === 'flota' || C.mode === 'hunde');
+
+// ---- reloj: campo de distancia precalculado ----
+const FONT = {
+  '0':['01110','10001','10011','10101','11001','10001','01110'], '1':['00100','01100','00100','00100','00100','00100','01110'],
+  '2':['01110','10001','00001','00010','00100','01000','11111'], '3':['11110','00001','00001','01110','00001','00001','11110'],
+  '4':['00010','00110','01010','10010','11111','00010','00010'], '5':['11111','10000','11110','00001','00001','10001','01110'],
+  '6':['00110','01000','10000','11110','10001','10001','01110'], '7':['11111','00001','00010','00100','01000','01000','01000'],
+  '8':['01110','10001','10001','01110','10001','10001','01110'], '9':['01110','10001','10001','01111','00001','00010','01100'],
+  ':':['0','0','1','0','1','0','0'],
+};
+const CK = {on:false, res:3, gw:0, gh:0, d:null, key:''};
+function clockText() {
+  const t = new Date(); let hh = t.getHours(); const mm = t.getMinutes();
+  if (!C.c24) { hh = hh % 12; if (hh === 0) hh = 12; }
+  return (C.c24 ? String(hh).padStart(2, '0') : String(hh)) + ':' + String(mm).padStart(2, '0');
+}
+function buildClock(force) {
+  CK.on = !!C.clock;
+  if (!CK.on) { CK.d = null; return; }
+  const txt = clockText(), key = txt + '|' + C.csize + '|' + WH.toFixed(1) + '|' + C.c24 + '|' + cols + 'x' + rows;
+  if (!force && key === CK.key) return;
+  CK.key = key;
+  let fw = 0; for (const ch_ of txt) fw += FONT[ch_][0].length + 1; fw -= 1;
+  // alinear cada píxel de la fuente con la grilla de LEDs para que se vea nítido
+  const lw = WW / cols, lh = WH / rows;
+  const fpWant = Math.min(WW * (C.csize / 100) * .92 / fw, WH * .16 / 7);
+  const nl = Math.max(1, Math.round(fpWant / lw));
+  const fpx = nl * lw, fpy = nl * lh;
+  const x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw, y0 = Math.round(WH * .2 / lh) * lh;
+  const boxes = []; let cx = x0;
+  for (const ch_ of txt) {
+    const g = FONT[ch_];
+    for (let r = 0; r < 7; r++) for (let c = 0; c < g[r].length; c++) if (g[r][c] === '1')
+      boxes.push(cx + (c + .5) * fpx, y0 + (r + .5) * fpy);
+    cx += (g[0].length + 1) * fpx;
+  }
+  const res = CK.res, gw = Math.ceil(WW / res) + 1, gh = Math.ceil(WH / res) + 1, hbx = fpx * .5, hby = fpy * .5;
+  const d = new Float32Array(gw * gh);
+  const bx0 = x0 - fpx * 4, bx1 = x0 + fw * fpx + fpx * 4, by0 = y0 - fpy * 4, by1 = y0 + 7 * fpy + fpy * 4;
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const x = i * res, y = j * res;
+    if (x < bx0 || x > bx1 || y < by0 || y > by1) { d[j * gw + i] = 99; continue; }
+    let m = 99;
+    for (let k = 0; k < boxes.length; k += 2) {
+      const qx = Math.abs(x - boxes[k]) - hbx, qy = Math.abs(y - boxes[k + 1]) - hby;
+      const v = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+      if (v < m) m = v;
+    }
+    d[j * gw + i] = m;
+  }
+  CK.gw = gw; CK.gh = gh; CK.d = d;
+}
+function sdfClock(x, y) {
+  if (!CK.d) return 99;
+  const fx = x / CK.res, fy = y / CK.res;
+  let i = Math.floor(fx), j = Math.floor(fy);
+  if (i < 0) i = 0; else if (i > CK.gw - 2) i = CK.gw - 2;
+  if (j < 0) j = 0; else if (j > CK.gh - 2) j = CK.gh - 2;
+  const tx = Math.min(1, Math.max(0, fx - i)), ty = Math.min(1, Math.max(0, fy - j)), d = CK.d, w = CK.gw, o = j * w + i;
+  return (d[o] * (1 - tx) + d[o + 1] * tx) * (1 - ty) + (d[o + w] * (1 - tx) + d[o + w + 1] * tx) * ty;
+}
 
 function initSim() {
   F = FLUIDS[C.fluid];
   WH = WW * H / W;
-  B.on = C.shape !== 'ninguna';
-  B.s = C.size / 100 * WW * .5;
-  B.x = WW / 2; B.y = isContainer() ? WH * .5 : WH * .38; B.vx = B.vy = B.w = 0; B.a = 0;
-  const shapeArea = B.on ? SHAPE_AREA[C.shape] * B.s * B.s : 0;
+  buildClock(true);
+  const nb = hasShapes() ? C.nshapes : 0;
+  BS = C.size / 100 * WW * .5 * (nb > 1 ? (C.mode === 'recipiente' ? .58 : .72) : 1);
+  bodies = [];
+  for (let k = 0; k < nb; k++) bodies.push({
+    x: WW * (k + 1) / (nb + 1), y: isContainer() ? WH * (nb > 2 ? (k % 2 ? .62 : .42) : .52) : WH * (.36 - (k % 2) * .08),
+    vx: 0, vy: 0, a: 0, w: 0, drag: false, tx: 0, ty: 0, dx: 0, dy: 0, da: 0});
+  const shapeArea = nb ? SHAPE_AREA[C.shape] * BS * BS : 0;
   const per = SPACING * SPACING * 1.6;
-  const fillA = isContainer() ? shapeArea * C.fill / 100 * 1.25 : WW * WH * C.fill / 100;
-  N = Math.min(3200, Math.max(60, Math.round(fillA / per)));
-  const n0 = N / Math.max(1, fillA);
-  B.M = Math.max(5, shapeArea * n0 * (C.mode === 'hunde' ? 2.2 : .45));
-  px = new Float32Array(N); py = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
-  ox_ = new Float32Array(N); oy_ = new Float32Array(N); avx = new Float32Array(N); avy = new Float32Array(N);
-  // colocar partículas desde abajo (o dentro del recipiente)
+  const fillA = isContainer() ? shapeArea * nb * C.fill / 100 * 1.25 : WW * WH * C.fill / 100;
+  const want = Math.min(3200, Math.max(60, Math.round(fillA / per)));
+  const n0 = want / Math.max(1, fillA);
+  BM = Math.max(5, shapeArea * n0 * (C.mode === 'hunde' ? 2.2 : .45));
+  px = new Float32Array(want); py = new Float32Array(want); vx = new Float32Array(want); vy = new Float32Array(want);
+  ox_ = new Float32Array(want); oy_ = new Float32Array(want); avx = new Float32Array(want); avy = new Float32Array(want); T = new Uint8Array(want);
+  const nLight = Math.round(want * C.mix / 100);
   let n = 0;
   const up = F.g < 0;
-  for (let r = 0; n < N && r < 2000; r++) {
+  for (let r = 0; n < want && r < 2000; r++) {
     const y = up ? 4 + r * SPACING : WH - 4 - r * SPACING;
     if (y < 2 || y > WH - 2) break;
-    for (let x = 4 + (r % 2) * SPACING / 2; x < WW - 3 && n < N; x += SPACING) {
-      if (B.on) { const d = sdfWorld(x, y); if (isContainer() ? d > -PR * 2 : d < PR * 2) continue; }
+    for (let x = 4 + (r % 2) * SPACING / 2; x < WW - 3 && n < want; x += SPACING) {
+      if (nb) { const d = sdfShapes(x, y); if (isContainer() ? d > -PR * 2 : d < PR * 2) continue; }
+      if (CK.on && sdfClock(x, y) < PR * 2) continue;
       px[n] = x + (Math.random() - .5) * .5; py[n] = y; n++;
     }
   }
   N = n;
+  // el fluido liviano arranca encima (las últimas partículas colocadas)
+  for (let i = 0; i < N; i++) T[i] = i >= N - Math.round(N * C.mix / 100) ? 1 : 0;
   gridCols = Math.ceil(WW / h) + 1; gridRows = Math.ceil(WH / h) + 1;
   cellStart = new Int32Array(gridCols * gridRows + 1); cellCount = new Int32Array(gridCols * gridRows);
   cellIdx = new Int32Array(N); pCell = new Int32Array(N);
@@ -204,34 +309,62 @@ function buildGrid() {
   for (let i = 0; i < N; i++) { const c = pCell[i]; cellIdx[cellStart[c] + cellCount[c]++] = i; }
 }
 
-const nb = new Int32Array(256), nq = new Float32Array(256), ndx = new Float32Array(256), ndy = new Float32Array(256);
+function bodyWalls(b) {
+  const R = BS * (C.shape === 'cuadro' ? 1.15 : 1.0);
+  if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .4; } else if (b.x > WW - R) { b.x = WW - R; b.vx = -Math.abs(b.vx) * .4; }
+  if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * .4; } else if (b.y > WH - R) { b.y = WH - R; b.vy = -Math.abs(b.vy) * .4; }
+  if (CK.on && !isContainer()) {
+    const d = sdfClock(b.x, b.y);
+    if (d < R * .9) {
+      const e = 2; let nx = sdfClock(b.x + e, b.y) - sdfClock(b.x - e, b.y), ny = sdfClock(b.x, b.y + e) - sdfClock(b.x, b.y - e);
+      const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+      const pen = Math.min(4, R * .9 - d); b.x += nx * pen; b.y += ny * pen;
+      const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 1.4 * vn * nx; b.vy -= 1.4 * vn * ny; }
+    }
+  }
+}
+
+const NBMAX = 256, nb_ = new Int32Array(NBMAX), nq = new Float32Array(NBMAX), ndx = new Float32Array(NBMAX), ndy = new Float32Array(NBMAX);
 function step(dt) {
   const fg = F.g, damp = F.damp;
   for (let i = 0; i < N; i++) {
-    vx[i] = (vx[i] + gx * fg * dt) * damp; vy[i] = (vy[i] + gy * fg * dt) * damp;
+    const g = T[i] ? fg * LIGHT_G : fg;
+    vx[i] = (vx[i] + gx * g * dt) * damp; vy[i] = (vy[i] + gy * g * dt) * damp;
     ox_[i] = px[i]; oy_[i] = py[i];
     px[i] += vx[i] * dt; py[i] += vy[i] * dt;
   }
-  // cuerpo rígido: integrar
-  if (B.on) {
-    const pbx = B.x, pby = B.y;
-    if (B.drag) {
-      let dx = (B.tx - B.x) * .35, dy = (B.ty - B.y) * .35; const m = Math.hypot(dx, dy);
+  const dyn = isDynamic();
+  for (const b of bodies) {
+    if (b.drag) {
+      let dx = (b.tx - b.x) * .35, dy = (b.ty - b.y) * .35; const m = Math.hypot(dx, dy);
       if (m > 3) { dx *= 3 / m; dy *= 3 / m; }
-      B.x += dx; B.y += dy; B.vx = dx / dt; B.vy = dy / dt;
-    } else if (isDynamic()) {
-      B.vx = (B.vx + gx * dt) * .997; B.vy = (B.vy + gy * dt) * .997;
-      const m = Math.hypot(B.vx, B.vy); if (m > 7) { B.vx *= 7 / m; B.vy *= 7 / m; }
-      B.x += B.vx * dt; B.y += B.vy * dt; B.a += B.w * dt; B.w *= .985;
-    } else { B.vx = B.vy = 0; }
-    const R = B.s * (C.shape === 'cuadro' ? 1.15 : 1.0);
-    if (B.x < R) { B.x = R; B.vx = Math.abs(B.vx) * .4; } else if (B.x > WW - R) { B.x = WW - R; B.vx = -Math.abs(B.vx) * .4; }
-    if (B.y < R) { B.y = R; B.vy = Math.abs(B.vy) * .4; } else if (B.y > WH - R) { B.y = WH - R; B.vy = -Math.abs(B.vy) * .4; }
+      b.x += dx; b.y += dy; b.vx = dx / dt; b.vy = dy / dt;
+    } else if (dyn) {
+      b.vx = (b.vx + gx * dt) * .997; b.vy = (b.vy + gy * dt) * .997;
+      const m = Math.hypot(b.vx, b.vy); if (m > 7) { b.vx *= 7 / m; b.vy *= 7 / m; }
+      b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt; b.w *= .985;
+    } else { b.vx = b.vy = 0; }
   }
+  // figuras entre sí (como discos)
+  if (dyn && bodies.length > 1) {
+    const minD = BS * 1.85;
+    for (let a = 0; a < bodies.length; a++) for (let c = a + 1; c < bodies.length; c++) {
+      const A = bodies[a], Bb = bodies[c]; let dx = Bb.x - A.x, dy = Bb.y - A.y; const d = Math.hypot(dx, dy) || .01;
+      if (d >= minD) continue;
+      dx /= d; dy /= d; const pen = minD - d;
+      const fa = A.drag ? 0 : 1, fb = Bb.drag ? 0 : 1, sum = fa + fb; if (!sum) continue;
+      A.x -= dx * pen * fa / sum; A.y -= dy * pen * fa / sum; Bb.x += dx * pen * fb / sum; Bb.y += dy * pen * fb / sum;
+      const rv = (Bb.vx - A.vx) * dx + (Bb.vy - A.vy) * dy;
+      if (rv < 0) { const j = -1.5 * rv / sum; A.vx -= dx * j * fa; A.vy -= dy * j * fa; Bb.vx += dx * j * fb; Bb.vy += dy * j * fb;
+        A.w += (Math.random() - .5) * .02 * fa; Bb.w += (Math.random() - .5) * .02 * fb; }
+    }
+  }
+  for (const b of bodies) bodyWalls(b);
+
   buildGrid();
-  const dt2 = dt * dt, K = F.k, KN = F.kn, REST = F.rest, minP = F.minP;
+  const dt2 = dt * dt, K = F.k, KN = F.kn, REST = F.rest, minP = F.minP, mixOn = C.mix > 0;
   for (let i = 0; i < N; i++) {
-    const xi = px[i], yi = py[i];
+    const xi = px[i], yi = py[i], ti = T[i];
     const c = pCell[i], cx = c % gridCols, cy = (c / gridCols) | 0;
     let rho = 0, rhoN = 0, n = 0, sw = 0, svx = 0, svy = 0;
     for (let yy = cy - 1; yy <= cy + 1; yy++) {
@@ -242,52 +375,75 @@ function step(dt) {
         for (let k = cellStart[cc], e = cellStart[cc + 1]; k < e; k++) {
           const j = cellIdx[k]; if (j === i) continue;
           const dx = px[j] - xi, dy = py[j] - yi, d2 = dx * dx + dy * dy;
-          if (d2 >= h * h || n >= 256) continue;
+          if (d2 >= h * h || n >= NBMAX) continue;
           const d = Math.sqrt(d2) + 1e-6, q = 1 - d / h;
           rho += q * q; rhoN += q * q * q;
-          sw += q; svx += q * vx[j]; svy += q * vy[j];
-          nb[n] = j; nq[n] = q; ndx[n] = dx / d; ndy[n] = dy / d; n++;
+          if (T[j] === ti) { sw += q; svx += q * vx[j]; svy += q * vy[j]; }
+          nb_[n] = j; nq[n] = q; ndx[n] = dx / d; ndy[n] = dy / d; n++;
         }
       }
     }
     if (sw > 0) { avx[i] = svx / sw; avy[i] = svy / sw; } else { avx[i] = vx[i]; avy[i] = vy[i]; }
     let P = K * (rho - REST); if (P < minP) P = minP;
-    const PN = KN * rhoN;
+    const PN = KN * rhoN, Pcross = Math.max(P, 0) + K * .25;  // entre fluidos distintos: sin cohesión, leve repulsión
+    const mi = ti ? LIGHT_M : 1;
     let sx = 0, sy = 0;
     for (let m = 0; m < n; m++) {
-      const q = nq[m], D = dt2 * (P * q + PN * q * q) * .5 * h;
-      const ddx = ndx[m] * D, ddy = ndy[m] * D, j = nb[m];
-      px[j] += ddx; py[j] += ddy; sx -= ddx; sy -= ddy;
+      const q = nq[m], j = nb_[m];
+      const same = !mixOn || T[j] === ti;
+      const D = dt2 * ((same ? P : Pcross) * q + PN * q * q) * .5 * h;
+      let wj = 1, wi = 1;
+      if (!same) { const mj = T[j] ? LIGHT_M : 1; wj = 2 * mi / (mi + mj); wi = 2 * mj / (mi + mj); }
+      const ddx = ndx[m] * D, ddy = ndy[m] * D;
+      px[j] += ddx * wj; py[j] += ddy * wj; sx -= ddx * wi; sy -= ddy * wi;
     }
     px[i] += sx; py[i] += sy;
   }
-  // colisiones con la figura
-  let bdx = 0, bdy = 0, bda = 0;
-  if (B.on) {
-    const cont = isContainer(), dyn = isDynamic() && !B.drag;
-    const share = dyn ? (1 / B.M) / (1 + 1 / B.M) : 0, shareP = 1 - share;
-    const lim = B.s * 1.6 + 4;
+  // colisiones con figuras
+  if (bodies.length) {
+    const cont = isContainer();
+    const share = (1 / BM) / (1 + 1 / BM), lim = BS * 1.6 + 4, e = .6;
+    for (const b of bodies) { b.dx = 0; b.dy = 0; b.da = 0; }
     for (let i = 0; i < N; i++) {
-      if (!cont && (Math.abs(px[i] - B.x) > lim || Math.abs(py[i] - B.y) > lim)) continue;
-      const d = sdfWorld(px[i], py[i]);
-      let pen = cont ? d + PR : PR - d;
-      if (pen <= 0) continue;
-      const e = .6;
-      let nx = sdfWorld(px[i] + e, py[i]) - sdfWorld(px[i] - e, py[i]);
-      let ny = sdfWorld(px[i], py[i] + e) - sdfWorld(px[i], py[i] - e);
-      const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
-      if (cont) { nx = -nx; ny = -ny; }
-      if (pen > 12) pen = 12;
-      px[i] += nx * pen * shareP; py[i] += ny * pen * shareP;
-      if (dyn) {
-        const fx = -nx * pen * share, fy = -ny * pen * share;
-        bdx += fx; bdy += fy;
-        bda += ((px[i] - B.x) * fy - (py[i] - B.y) * fx) / (B.s * B.s * .5);
+      if (cont) {
+        let best = null, bd = 1e9;
+        for (const b of bodies) { const d = sdfBody(b, px[i], py[i]); if (d < bd) { bd = d; best = b; } }
+        const pen = bd + PR; if (pen <= 0 || !best) continue;
+        const nx = sdfBody(best, px[i] + e, py[i]) - sdfBody(best, px[i] - e, py[i]);
+        const ny = sdfBody(best, px[i], py[i] + e) - sdfBody(best, px[i], py[i] - e);
+        const nl = Math.hypot(nx, ny) || 1, p = Math.min(12, pen);
+        px[i] -= nx / nl * p; py[i] -= ny / nl * p;
+        continue;
+      }
+      for (const b of bodies) {
+        if (Math.abs(px[i] - b.x) > lim || Math.abs(py[i] - b.y) > lim) continue;
+        const d = sdfBody(b, px[i], py[i]); let pen = PR - d;
+        if (pen <= 0) continue;
+        let nx = sdfBody(b, px[i] + e, py[i]) - sdfBody(b, px[i] - e, py[i]);
+        let ny = sdfBody(b, px[i], py[i] + e) - sdfBody(b, px[i], py[i] - e);
+        const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        if (pen > 12) pen = 12;
+        const moves = dyn && !b.drag, sp = moves ? share : 0;
+        px[i] += nx * pen * (1 - sp); py[i] += ny * pen * (1 - sp);
+        if (moves) {
+          const fx = -nx * pen * sp, fy = -ny * pen * sp;
+          b.dx += fx; b.dy += fy; b.da += ((px[i] - b.x) * fy - (py[i] - b.y) * fx) / (BS * BS * .5);
+        }
       }
     }
-    if (dyn) {
-      B.x += bdx; B.y += bdy; B.vx += bdx / dt * .5; B.vy += bdy / dt * .5;
-      B.w += bda * .5; if (B.w > .15) B.w = .15; else if (B.w < -.15) B.w = -.15;
+    if (dyn) for (const b of bodies) if (!b.drag) {
+      b.x += b.dx; b.y += b.dy; b.vx += b.dx / dt * .5; b.vy += b.dy / dt * .5;
+      b.w += b.da * .5; if (b.w > .15) b.w = .15; else if (b.w < -.15) b.w = -.15;
+    }
+  }
+  // colisiones con el reloj
+  if (CK.on) {
+    for (let i = 0; i < N; i++) {
+      const d = sdfClock(px[i], py[i]); if (d >= PR) continue;
+      const e = 1.5;
+      const nx = sdfClock(px[i] + e, py[i]) - sdfClock(px[i] - e, py[i]), ny = sdfClock(px[i], py[i] + e) - sdfClock(px[i], py[i] - e);
+      const nl = Math.hypot(nx, ny) || 1, p = Math.min(10, PR - d);
+      px[i] += nx / nl * p; py[i] += ny / nl * p;
     }
   }
   const visc = F.visc;
@@ -295,7 +451,8 @@ function step(dt) {
     if (px[i] < PR) px[i] = PR + Math.random() * .01; else if (px[i] > WW - PR) px[i] = WW - PR - Math.random() * .01;
     if (py[i] < PR) py[i] = PR + Math.random() * .01; else if (py[i] > WH - PR) py[i] = WH - PR - Math.random() * .01;
     let nvx = (px[i] - ox_[i]) / dt, nvy = (py[i] - oy_[i]) / dt;
-    nvx += (avx[i] - nvx) * visc; nvy += (avy[i] - nvy) * visc;
+    const vs = T[i] ? Math.min(1, visc + .08) : visc;
+    nvx += (avx[i] - nvx) * vs; nvy += (avy[i] - nvy) * vs;
     const sp = nvx * nvx + nvy * nvy;
     if (sp > 64) { const f = 8 / Math.sqrt(sp); nvx *= f; nvy *= f; }
     vx[i] = nvx; vy[i] = nvy;
@@ -315,8 +472,8 @@ function onMotion(e) {
   if (la && la.x != null && Math.hypot(la.x, la.y) > 6 && performance.now() - lastShake > 120) {
     lastShake = performance.now();
     const kx = -la.x * .35, ky = la.y * .35;
-    for (let i = 0; i < N; i++) { vx[i] += kx * (.6 + Math.random() * .8); vy[i] += ky * (.6 + Math.random() * .8); }
-    if (isDynamic()) { B.vx += kx; B.vy += ky; }
+    for (let i = 0; i < N; i++) { const r = .4 + Math.random() * 1.2; vx[i] += kx * r; vy[i] += ky * r; }
+    if (isDynamic()) for (const b of bodies) { b.vx += kx * .8; b.vy += ky * .8; }
   }
 }
 function askPermission() {
@@ -325,8 +482,42 @@ function askPermission() {
 }
 window.addEventListener('devicemotion', onMotion);
 
+// ================= Sonido =================
+const AU = {on:false, an:null, buf:null, stream:null, ctx:null, avg:0, level:0, lastBeat:0, pulse:0};
+async function startAudio() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
+    an.fftSize = 1024; an.smoothingTimeConstant = .5; src.connect(an);
+    Object.assign(AU, {on:true, an, buf:new Uint8Array(an.frequencyBinCount), stream, ctx:ac, avg:0});
+    toast('Escuchando: pon música');
+  } catch (e) { AU.on = false; toast('No se pudo usar el micrófono'); }
+  buildPanel();
+}
+function stopAudio() {
+  if (AU.stream) AU.stream.getTracks().forEach(t => t.stop());
+  if (AU.ctx) AU.ctx.close().catch(() => {});
+  Object.assign(AU, {on:false, an:null, stream:null, ctx:null, level:0});
+  buildPanel();
+}
+function audioTick(now) {
+  AU.pulse *= .9;
+  if (!AU.on || !AU.an) return;
+  AU.an.getByteFrequencyData(AU.buf);
+  let s = 0; const nb = 10; for (let i = 1; i <= nb; i++) s += AU.buf[i];   // graves (~40–220 Hz)
+  const lv = s / nb / 255 * (C.asens / 100);
+  AU.level = lv; AU.avg = AU.avg ? AU.avg * .96 + lv * .04 : lv;
+  if (lv > AU.avg * 1.3 && lv > .22 && now - AU.lastBeat > 140) {
+    AU.lastBeat = now; AU.pulse = 1;
+    const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm, f = 1.5 + lv * 5;
+    for (let i = 0; i < N; i++) if (Math.random() < .55) { const r = Math.random() * f; vx[i] += ux * r + (Math.random() - .5) * f * .5; vy[i] += uy * r + (Math.random() - .5) * f * .5; }
+    if (isDynamic()) for (const b of bodies) { b.vx += ux * f * .6; b.vy += uy * f * .6; b.w += (Math.random() - .5) * .05; }
+  }
+}
+
 // ================= Toque =================
-let touch = null, pressTimer = 0, downAt = null;
+let touch = null, pressTimer = 0, downAt = null, dragBody = null;
 const toWorld = (x, y) => [x * DPR / W * WW, y * DPR / H * WH];
 function stir(x, y, dx, dy) {
   const r = 26, r2 = r * r;
@@ -338,25 +529,32 @@ function stir(x, y, dx, dy) {
 }
 cv.addEventListener('pointerdown', e => {
   askPermission(); hideHint();
+  if (AU.ctx && AU.ctx.state === 'suspended') AU.ctx.resume();
   const [x, y] = toWorld(e.clientX, e.clientY);
   downAt = [e.clientX, e.clientY];
-  clearTimeout(pressTimer); pressTimer = setTimeout(() => { touch = null; B.drag = false; openPanel(); }, 650);
-  if (B.on && sdfWorld(x, y) < (isContainer() ? 6 : 14) && (!isContainer() || sdfWorld(x, y) > -14)) { B.drag = true; B.tx = x; B.ty = y; touch = null; }
+  clearTimeout(pressTimer); pressTimer = setTimeout(() => { touch = null; if (dragBody) dragBody.drag = false; dragBody = null; openPanel(); }, 650);
+  dragBody = null;
+  for (const b of bodies) {
+    const d = sdfBody(b, x, y);
+    if (isContainer() ? Math.abs(d) < 14 : d < 14) { dragBody = b; break; }
+  }
+  if (dragBody) { dragBody.drag = true; dragBody.tx = x; dragBody.ty = y; touch = null; }
   else touch = {x, y};
 });
 cv.addEventListener('pointermove', e => {
   if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 12) clearTimeout(pressTimer);
   const [x, y] = toWorld(e.clientX, e.clientY);
-  if (B.drag) { B.tx = x; B.ty = y; return; }
+  if (dragBody) { dragBody.tx = x; dragBody.ty = y; return; }
   if (!touch) return;
   stir(x, y, (x - touch.x) * .6, (y - touch.y) * .6); touch = {x, y};
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => {
   clearTimeout(pressTimer); touch = null; downAt = null;
-  if (B.drag) { B.drag = false; if (!isDynamic()) B.vx = B.vy = 0; }
+  if (dragBody) { dragBody.drag = false; if (!isDynamic()) dragBody.vx = dragBody.vy = 0; dragBody = null; }
 }));
 
 // ================= Render =================
+let dens, dens2, spd, shp, fullLevel = 0, tClock = 0;
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR);
@@ -365,7 +563,8 @@ function resize() {
   rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(H / (W / cols)));
   cw = W / cols; ch = H / rows;
   small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows);
-  dens = new Float32Array(cols * rows); spd = new Float32Array(cols * rows); shp = new Float32Array(cols * rows);
+  const n = cols * rows;
+  dens = new Float32Array(n); dens2 = new Float32Array(n); spd = new Float32Array(n); shp = new Float32Array(n);
   initSim(); drawStatic();
 }
 
@@ -373,8 +572,8 @@ function sprite(drawFn) {
   const c = document.createElement('canvas'); c.width = Math.ceil(cw); c.height = Math.ceil(ch);
   drawFn(c.getContext('2d')); return c;
 }
-function ledPath(g, inset) {
-  const r = Math.min(cw, ch) * .5 * (1 - inset);
+function ledPath(g) {
+  const r = Math.min(cw, ch) * .5;
   g.beginPath();
   if (C.led === 'redondo') g.arc(cw / 2, ch / 2, r * .82, 0, Math.PI * 2);
   else if (C.led === 'cuadrado') { const a = Math.min(cw, ch) * .72; g.roundRect ? g.roundRect((cw - a) / 2, (ch - a) / 2, a, a, a * .14) : g.rect((cw - a) / 2, (ch - a) / 2, a, a); }
@@ -384,12 +583,12 @@ function drawStatic() {
   const P = PALS[C.color];
   octx.fillStyle = '#000'; octx.fillRect(0, 0, W, H);
   mctx.clearRect(0, 0, W, H); shctx.clearRect(0, 0, W, H);
-  const on = sprite(g => { g.fillStyle = '#fff'; ledPath(g, 0); g.fill(); });
+  const on = sprite(g => { g.fillStyle = '#fff'; ledPath(g); g.fill(); });
   const off = sprite(g => {
     const [a, b, c] = P.off, cx = cw / 2, cy = ch / 2, r = Math.min(cw, ch) * .5;
     const gr = g.createRadialGradient(cx - r * .25, cy - r * .25, 0, cx, cy, r);
     gr.addColorStop(0, `rgb(${a * 1.4},${b * 1.4},${c * 1.4})`); gr.addColorStop(1, `rgb(${a * .55},${b * .55},${c * .55})`);
-    g.fillStyle = gr; ledPath(g, 0); g.fill();
+    g.fillStyle = gr; ledPath(g); g.fill();
   });
   const sp = sprite(g => {
     const r = Math.min(cw, ch) * .4, cx = cw / 2 - r * .3, cy = ch / 2 - r * .35;
@@ -405,58 +604,71 @@ function drawStatic() {
   }
 }
 
-let dens, spd, shp, fullLevel = 0, tClock = 0;
-function hsl(hh, l) { // hh 0..1, saturación total
+function hsl(hh, l) {
   const A = Math.min(l, 1 - l);
   const f = n => { const k = (n + hh * 12) % 12; return (l - A * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; };
   return [f(0), f(8), f(4)];
 }
+const tmp = [0, 0, 0], WHITE = [255, 255, 255];
+function fluidColor(P, v, f, x, y, hueOff) {
+  if (P.rainbow) {
+    const c = hsl((((x / cols) * .35 + (y / rows) * .45 + tClock * .03 + hueOff) % 1 + 1) % 1, .5 + f * .4);
+    tmp[0] = c[0]; tmp[1] = c[1]; tmp[2] = c[2]; return tmp;
+  }
+  const t = Math.min(1, v * .6), k = 1 - t * .55;
+  const r = P.deep[0] + (P.mid[0] - P.deep[0]) * k, g = P.deep[1] + (P.mid[1] - P.deep[1]) * k, b = P.deep[2] + (P.mid[2] - P.deep[2]) * k;
+  tmp[0] = r + (P.hi[0] - r) * f; tmp[1] = g + (P.hi[1] - g) * f; tmp[2] = b + (P.hi[2] - b) * f; return tmp;
+}
 function rasterize() {
-  const n = cols * rows; dens.fill(0); spd.fill(0);
+  const n = cols * rows; dens.fill(0); dens2.fill(0); spd.fill(0);
   const lw = WW / cols, lh = WH / rows;
-  const R = Math.max(SPACING * 1.5, .8 * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh;
+  const R = Math.max(SPACING * 1.5, .8 * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh, mixOn = C.mix > 0;
   for (let i = 0; i < N; i++) {
-    const lx = px[i] / lw - .5, ly = py[i] / lh - .5, v = Math.abs(vx[i]) + Math.abs(vy[i]);
+    const lx = px[i] / lw - .5, ly = py[i] / lh - .5, v = Math.abs(vx[i]) + Math.abs(vy[i]), light = mixOn && T[i];
     const x0 = Math.max(0, Math.ceil(lx - rx)), x1 = Math.min(cols - 1, Math.floor(lx + rx));
     const y0 = Math.max(0, Math.ceil(ly - ry)), y1 = Math.min(rows - 1, Math.floor(ly + ry));
     for (let yy = y0; yy <= y1; yy++) {
       const dy = (yy - ly) * lh, dy2 = dy * dy; if (dy2 >= R2) continue;
       for (let xx = x0; xx <= x1; xx++) {
         const dx = (xx - lx) * lw, d2 = dx * dx + dy2; if (d2 >= R2) continue;
-        const w = 1 - d2 / R2, ww = w * w, id = yy * cols + xx; dens[id] += ww; spd[id] += ww * v;
+        const w = 1 - d2 / R2, ww = w * w, id = yy * cols + xx;
+        dens[id] += ww; spd[id] += ww * v; if (light) dens2[id] += ww;
       }
     }
   }
-  // nivel de "lleno" adaptativo
   let mx = 0; for (let id = 0; id < n; id++) if (dens[id] > mx) mx = dens[id];
   let s = 0, c = 0; for (let id = 0; id < n; id++) if (dens[id] > mx * .5) { s += dens[id]; c++; }
   const lvl = c ? s / c : 1; fullLevel = fullLevel ? fullLevel + (lvl - fullLevel) * .05 : lvl;
-  // figura
-  if (B.on) { for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) shp[id] = sdfWorld((x + .5) * lw, (y + .5) * lh); }
-  const P = PALS[C.color], d = img.data, fl = fullLevel || 1, foamK = F.foam;
+  const hasB = bodies.length > 0, hasC = CK.on, cont = isContainer();
+  if (hasB || hasC) for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
+    const wx = (x + .5) * lw, wy = (y + .5) * lh;
+    let v = hasB ? sdfShapes(wx, wy) : 1e9;
+    if (hasC && sdfClock(wx, wy) < 0) v = -1e6;     // LED del reloj
+    shp[id] = v;
+  }
+  const P = PALS[C.color], P2 = PALS[C.color2], d = img.data, fl = fullLevel || 1, foamK = F.foam;
   const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm;
   const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
-  const SC = SCOLORS[C.scolor] || P.mid, cont = isContainer(), edge = Math.max(lw, lh) * .6;
+  const SC = SCOLORS[C.scolor] || (P.rainbow ? WHITE : P.mid), edge = Math.max(lw, lh) * .6;
+  const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
   for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
     const v = dens[id] / fl;
     let b = (v - .22) / .45; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
     const sv = dens[id] > .01 ? spd[id] / dens[id] : 0;
-    const f = Math.min(1, Math.max(0, (sv - 1.2) / 4)) * foamK;
-    let r, g, bl;
-    if (P.rainbow) {
-      const hue = ((x / cols) * .35 + (y / rows) * .45 + tClock * .03) % 1;
-      [r, g, bl] = hsl(hue, .5 + f * .4);
-    } else {
-      const t = Math.min(1, v * .6);
-      r = P.deep[0] + (P.mid[0] - P.deep[0]) * (1 - t * .55); g = P.deep[1] + (P.mid[1] - P.deep[1]) * (1 - t * .55); bl = P.deep[2] + (P.mid[2] - P.deep[2]) * (1 - t * .55);
-      r += (P.hi[0] - r) * f; g += (P.hi[1] - g) * f; bl += (P.hi[2] - bl) * f;
+    const f = Math.min(1, Math.max(0, (sv - 1.2) / 4 * foamK + pulse));
+    let col = fluidColor(P, v, f, x, y, 0), r = col[0], g = col[1], bl = col[2];
+    if (mixOn && dens2[id] > 0) {
+      const m = Math.min(1, dens2[id] / dens[id]), mm = m * m * (3 - 2 * m);
+      col = fluidColor(P2, v, f, x, y, .5);
+      r += (col[0] - r) * mm; g += (col[1] - g) * mm; bl += (col[2] - bl) * mm;
     }
     const nbid = id + off;
-    if (b > .3 && nbid >= 0 && nbid < n && dens[nbid] / fl < .22 && foamK > 0) { r += (P.hi[0] - r) * .35; g += (P.hi[1] - g) * .35; bl += (P.hi[2] - bl) * .35; }
-    if (B.on) {
+    if (b > .3 && foamK > 0 && nbid >= 0 && nbid < n && dens[nbid] / fl < .22) { r += (HI[0] - r) * .35; g += (HI[1] - g) * .35; bl += (HI[2] - bl) * .35; }
+    if (hasB || hasC) {
       const sd = shp[id];
       let sb = 0;
-      if (cont) { const a = Math.abs(sd); if (a < edge) sb = .55 * (1 - a / edge * .5); }
+      if (sd < -1e5) sb = 1;
+      else if (cont) { const a = Math.abs(sd); if (a < edge) sb = .55 * (1 - a / edge * .5); }
       else if (sd < 0) sb = sd > -edge ? 1 : .8;
       if (sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
     }
@@ -472,19 +684,22 @@ function render() {
   lctx.imageSmoothingEnabled = false; lctx.drawImage(small, 0, 0, W, H);
   lctx.globalCompositeOperation = 'destination-in'; lctx.drawImage(mask, 0, 0);
   ctx.globalCompositeOperation = 'lighter';
-  if (C.glow > 0) { ctx.imageSmoothingEnabled = true; ctx.globalAlpha = C.glow / 100; ctx.drawImage(small, -cw * .5, -ch * .5, W + cw, H + ch); }
+  const glow = Math.min(1, C.glow / 100 + AU.pulse * .4);
+  if (glow > 0) { ctx.imageSmoothingEnabled = true; ctx.globalAlpha = glow; ctx.drawImage(small, -cw * .5, -ch * .5, W + cw, H + ch); }
   ctx.globalAlpha = 1; ctx.drawImage(layer, 0, 0);
   if (C.led === 'redondo') { ctx.globalAlpha = .6; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(shine, 0, 0); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
 // ================= Bucle =================
-let last = performance.now(), acc = 0, running = true;
+let last = performance.now(), acc = 0, running = true, clockCheck = 0;
 function frame(now) {
   if (!running) return;
   const el = Math.min(50, now - last); last = now; acc += el / 16.67; tClock += el / 1000;
+  if (CK.on && now - clockCheck > 1000) { clockCheck = now; buildClock(false); }
   const gs = C.grav / 100;
   gx += (sgx * gs - gx) * .35; gy += (sgy * gs - gy) * .35;
+  audioTick(now);
   let steps = 0;
   while (acc >= 1 && steps < 3) { for (let s = 0; s < SUB; s++) step(1 / SUB); acc -= 1; steps++; }
   if (steps === 3) acc = 0;
@@ -494,7 +709,7 @@ function frame(now) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) running = false;
-  else if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+  else if (!running) { running = true; last = performance.now(); buildClock(false); requestAnimationFrame(frame); }
 });
 
 // ================= Panel =================
@@ -512,7 +727,8 @@ $('b-link').addEventListener('click', () => {
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => toast(url));
   else toast(url);
 });
-function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2200); }
+let toastT = 0;
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2400); }
 
 function chips(id, opts, key, onChange) {
   const el = $(id); el.innerHTML = '';
@@ -530,33 +746,43 @@ function swatches(id, map, key, onChange) {
     el.appendChild(b);
   }
 }
-function slider(key, fmt, onInput, onCommit) {
+function slider(key, fmt, onCommit) {
   const s = $('s-' + key), v = $('v-' + key);
   s.value = C[key]; v.textContent = fmt(C[key]);
-  s.oninput = () => { C[key] = +s.value; v.textContent = fmt(C[key]); onInput && onInput(); };
-  s.onchange = () => { save(); onCommit && onCommit(); };
+  s.oninput = () => { C[key] = +s.value; v.textContent = fmt(C[key]); };
+  s.onchange = () => { save(); onCommit && onCommit(); buildPanel(); };
 }
 function toggle(id, key, onChange) {
   const b = $(id); b.classList.toggle('on', !!C[key]);
   b.onclick = () => { C[key] = C[key] ? 0 : 1; save(); onChange(); buildPanel(); };
 }
 function buildPanel() {
-  chips('o-fluid', FLUIDS, 'fluid', k => { C.color = FLUIDS[k].color; save(); initSim(); drawStatic(); });
+  chips('o-fluid', FLUIDS, 'fluid', k => { C.color = FLUIDS[k].color; if (C.color2 === C.color) C.color2 = C.color === 'ambar' ? 'cian' : 'ambar'; save(); initSim(); drawStatic(); });
   swatches('o-color', SWATCH, 'color', () => drawStatic());
+  swatches('o-color2', SWATCH, 'color2', () => {});
   chips('o-led', LEDS, 'led', () => drawStatic());
   chips('o-shape', SHAPES, 'shape', () => initSim());
   chips('o-mode', MODES, 'mode', () => initSim());
   swatches('o-scolor', SCOL_SW, 'scolor', () => {});
-  slider('cols', v => v, null, resize);
-  slider('rows', v => v === 0 ? 'auto' : v, null, resize);
+  slider('mix', v => v === 0 ? 'no' : v + '%', initSim);
+  slider('cols', v => v, resize);
+  slider('rows', v => v === 0 ? 'auto' : v, resize);
   slider('glow', v => v + '%');
-  slider('fill', v => v + '%', null, initSim);
+  slider('fill', v => v + '%', initSim);
   slider('grav', v => v + '%');
-  slider('size', v => v + '%', null, initSim);
+  slider('nshapes', v => v, initSim);
+  slider('size', v => v + '%', initSim);
+  slider('csize', v => v + '%', () => buildClock(true));
+  slider('asens', v => v + '%');
   toggle('t-off', 'off', drawStatic);
+  toggle('t-clock', 'clock', () => initSim());
+  toggle('t-c24', 'c24', () => buildClock(true));
   toggle('t-gear', 'gear', () => gear.classList.toggle('hide', !C.gear));
-  const dis = C.shape === 'ninguna';
-  for (const id of ['o-mode', 'o-scolor']) $(id).style.opacity = dis ? .4 : 1;
+  const ta = $('t-audio'); ta.classList.toggle('on', AU.on); ta.onclick = () => AU.on ? stopAudio() : startAudio();
+  $('g-mix').classList.toggle('dim', !C.mix);
+  $('g-shape').classList.toggle('dim', !hasShapes());
+  $('g-clock').classList.toggle('dim', !C.clock);
+  $('t-c24').classList.toggle('dim', !C.clock);
 }
 gear.classList.toggle('hide', !C.gear);
 
