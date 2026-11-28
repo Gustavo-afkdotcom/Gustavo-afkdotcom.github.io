@@ -88,6 +88,7 @@ public final class Sim {
     float[] holes = new float[0]; float holeHX, holeHY; // centros de los hoyos y medio tamaño de cada uno
     float colonX = -1, colonY = -1, colonH;              // punto de arriba de los dos puntos: ancla del hilo
     float goalT = 0;                                      // celebración al meter la bola
+    public boolean allowFish = true;                      // el pez solo en el fondo de pantalla
     public int score = 0, best = 0;                       // bolas metidas en este minuto y récord
     String scoreMinute = ""; boolean rehang;
     long fastStart = System.currentTimeMillis(), fastT0 = System.nanoTime();
@@ -317,7 +318,7 @@ public final class Sim {
                 if (k == '1' && nbx < boxes.length - 1) { boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
                 if (k == 'H' && holeHere && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
             }
-            if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 2.5f * fpy; colonH = fpy * .5f; }
+            if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 4.5f * fpy; colonH = fpy * .5f; }   // punto de abajo de los dos puntos
             cx += (g[0].length() + 1) * fpx;
         }
         int gw = (int) Math.ceil(WW / ckRes) + 1, gh = (int) Math.ceil(WH / ckRes) + 1;
@@ -580,6 +581,7 @@ public final class Sim {
      * 1) toque en la figura: se activa; 2) toque en cualquier punto: dispara una telaraña y se ancla ahí;
      * 3) agarrar la figura, jalar y soltar: sale disparada (más estiras, más fuerza) y rebota.
      */
+    int sBurst; long sStart, sLast = -10_000;
     public synchronized boolean screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
         if (b == null) return false;
@@ -590,6 +592,11 @@ public final class Sim {
             pivX = x; pivY = y; pLen = Math.max(BS * 1.2f, hypot(b.x - x, b.y - y));
             ropeT = 0; creature = TELA; morph = 0;
             return true;
+        }
+        if (fingers == 1 && creature != BALA) {                 // 3 toques seguidos fuera de la figura: péndulo
+            if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
+            sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
+            if (sBurst == 3) { startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - sStart) / 2000f))); sBurst = 0; return true; }
         }
         return false;
     }
@@ -607,7 +614,7 @@ public final class Sim {
         if (b == null) return;
         if (burst == 3) {
             startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - burstStart) / 2000f)));   // el vaivén sigue tu ritmo
-        } else if (burst >= 4) startFish(b);
+        } else if (burst >= 4 && allowFish) startFish(b);
     }
     void startPendulum(Body b, float halfT) {
         pHalf = Math.max(.5f, Math.min(1.6f, halfT));

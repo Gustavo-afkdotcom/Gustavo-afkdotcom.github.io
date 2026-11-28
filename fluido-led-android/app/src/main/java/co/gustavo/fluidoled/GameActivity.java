@@ -129,6 +129,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
             if (active == null || "fija".equals(cfg.estetica)) active = "aleatoria".equals(cfg.estetica) ? Aesthetics.random(cfg, rnd) : cfg;
             applyActive(); applyPending = false;
         }
+        sim.allowFish = false;   // en el juego no hay pez
         if (applyPending) { applyPending = false; applyActive(); }
         long now = SystemClock.uptimeMillis();
         sim.frame(lastFrame == 0 ? 16.67f : now - lastFrame);

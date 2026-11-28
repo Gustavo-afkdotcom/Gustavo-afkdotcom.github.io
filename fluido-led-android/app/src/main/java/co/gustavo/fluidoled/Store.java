@@ -99,6 +99,7 @@ final class Store {
         Cfg c = base.copy();
         JSONObject f = a.optJSONObject(i);
         if (f != null && f.optJSONObject("cfg") != null) apply(c, f.optJSONObject("cfg"));
+        Aesthetics.lockClock(base, c, null);   // la hora conserva su tamaño
         return c;
     }
 }

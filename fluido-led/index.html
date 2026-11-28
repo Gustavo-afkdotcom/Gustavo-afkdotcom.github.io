@@ -1155,13 +1155,30 @@ function themeCard(t, del) {
   }
   return b;
 }
+// misma regla que el fondo: la cantidad de LEDs de una favorita se ajusta para que la hora no cambie de tamaño
+function clockNl(c) {
+  const WW = 300, lw = WW / Math.max(4, c.cols), fw = 25;
+  const fpWant = Math.min(WW * (c.csize / 100) * .92 / fw, WW * 2.2 * .16 / 7);
+  let nl = Math.max(1, Math.round(fpWant / lw));
+  while (nl > 1 && fw * nl * lw > WW * .97) nl--;
+  return nl;
+}
+function lockClockCols(base, v) {
+  if (!base.clock || v.cols === undefined) return v;
+  const nlB = clockNl(base), opts = [];
+  for (let nl = 1; nl <= 4; nl++) { const x = nl * base.cols / nlB, c = Math.round(x); if (c >= 16 && c <= 80 && Math.abs(x - c) < .5) opts.push(c); }
+  if (!opts.length) opts.push(base.cols);
+  v.cols = opts.reduce((a, b) => Math.abs(b - v.cols) < Math.abs(a - v.cols) ? b : a);
+  v.rows = base.rows > 0 ? Math.round(base.rows * v.cols / base.cols) : 0;
+  return v;
+}
 function buildFavs() {
   if (!window.FluidoApp || !window.FluidoApp.getFavorites) return;
   $('fav-box').style.display = '';
   const el = $('favthemes'); el.innerHTML = '';
   let favs = []; try { favs = JSON.parse(window.FluidoApp.getFavorites() || '[]'); } catch (e) {}
   if (!favs.length) { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Todavía no hay favoritas: dibuja un corazón en el fondo o en el juego, o usa el botón ♥.'; el.appendChild(n); }
-  favs.forEach((f, i) => el.appendChild(themeCard({name: f.label, desc: '♥ favorita', merge: true, cfg: Object.assign({}, f.cfg)}, () => { window.FluidoApp.removeFavorite(i); buildPanel(); })));
+  favs.forEach((f, i) => el.appendChild(themeCard({name: f.label, desc: '♥ favorita', merge: true, cfg: lockClockCols(C, Object.assign({}, f.cfg))}, () => { window.FluidoApp.removeFavorite(i); buildPanel(); })));
 }
 $('b-random').addEventListener('click', () => {
   try { const l = JSON.parse(window.FluidoApp.randomLooks(JSON.stringify(C))); Object.assign(C, l); save(); resize(); buildPanel(); } catch (e) {}

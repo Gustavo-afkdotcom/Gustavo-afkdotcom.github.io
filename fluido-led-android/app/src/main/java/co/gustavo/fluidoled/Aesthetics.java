@@ -41,13 +41,40 @@ public final class Aesthetics {
         c.scolor = "auto";                                            // la figura y la bola siempre en contraste
         String[] leds = {"redondo", "redondo", "cuadrado", "pixel"};
         c.led = leds[r.nextInt(leds.length)];
-        c.cols = 28 + r.nextInt(37);
-        c.rows = 0;
+        lockClock(base, c, r);                                     // densidad de LEDs que deja la hora del mismo tamaño
         c.glow = r.nextInt(8) * 10;
         c.off = r.nextFloat() < .6f ? 1 : 0;
         c.fill = 30 + r.nextInt(41);
         c.grav = 60 + r.nextInt(13) * 10;
         return c;
+    }
+
+    /** LEDs por píxel de la fuente de la hora con estos ajustes (misma regla que Sim.buildClock, ancho 300). */
+    static int clockNl(Cfg c) {
+        float WW = 300, lw = WW / Math.max(4, c.cols), fw = 25;
+        float fpWant = Math.min(WW * (c.csize / 100f) * .92f / fw, WW * 2.2f * .16f / 7);
+        int nl = Math.max(1, Math.round(fpWant / lw));
+        while (nl > 1 && fw * nl * lw > WW * .97f) nl--;
+        return nl;
+    }
+    /**
+     * Ajusta la cantidad de LEDs de una variación para que la hora tenga el mismo tamaño que con los ajustes base:
+     * el tamaño de la hora es (LEDs por píxel de la fuente) × (ancho de un LED), así que solo sirven densidades
+     * proporcionales a la base. Si r es null, elige la más cercana a la que ya tenía (para favoritas guardadas).
+     */
+    public static void lockClock(Cfg base, Cfg v, Random r) {
+        if (base.clock == 0) { if (r != null) { v.cols = 28 + r.nextInt(37); v.rows = 0; } return; }
+        int nlB = clockNl(base);
+        java.util.List<Integer> opts = new java.util.ArrayList<>();
+        for (int nl = 1; nl <= 4; nl++) {
+            int c = Math.round(nl * base.cols / (float) nlB);
+            if (c >= 16 && c <= 80 && Math.abs(nl * base.cols / (float) nlB - c) < .5f) opts.add(c);
+        }
+        if (opts.isEmpty()) opts.add(base.cols);
+        if (r != null) v.cols = opts.get(r.nextInt(opts.size()));
+        else { int best = opts.get(0); for (int c : opts) if (Math.abs(c - v.cols) < Math.abs(best - v.cols)) best = c; v.cols = best; }
+        v.csize = base.csize;
+        v.rows = base.rows > 0 ? Math.round(base.rows * v.cols / (float) base.cols) : 0;
     }
 
     static final String[] HUES = {"rojo", "naranja", "ámbar", "amarillo", "lima", "verde", "esmeralda", "turquesa", "cian", "azul", "índigo", "violeta", "magenta", "rosa"};
