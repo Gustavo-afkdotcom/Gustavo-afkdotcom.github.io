@@ -8,6 +8,8 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
+import android.app.WallpaperManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
@@ -141,8 +143,23 @@ public class FluidoWallpaper extends WallpaperService {
         @Override public void onAccuracyChanged(Sensor s, int a) {}
 
         private long downT; private float downX, downY; private boolean downOnFigure;
+        private long lastRawTouch = -10_000;
+
+        /** Respaldo: algunos lanzadores no reenvían el movimiento del dedo, solo avisan que hubo un toque. */
+        @Override
+        public Bundle onCommand(String action, int x, int y, int z, Bundle extras, boolean resultRequested) {
+            if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
+                boolean onFig = sim.onFigure(x, y);
+                sim.touchDown(x, y);
+                handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
+                if (onFig) sim.tap(SystemClock.uptimeMillis());   // sobre la figura cuenta para el péndulo y el pez
+            }
+            return null;
+        }
+
         @Override
         public void onTouchEvent(MotionEvent e) {
+            lastRawTouch = SystemClock.uptimeMillis();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY();
