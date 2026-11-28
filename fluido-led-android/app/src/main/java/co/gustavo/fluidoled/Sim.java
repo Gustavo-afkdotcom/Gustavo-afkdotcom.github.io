@@ -77,12 +77,16 @@ public final class Sim {
     int gridCols, gridRows; int[] cellStart, cellCount; final int[] cellIdx = new int[CAP], pCell = new int[CAP];
 
     // figuras
-    static final class Body { float x, y, vx, vy, a, w, tx, ty, dx, dy, da; boolean drag; }
+    static final class Body { float x, y, vx, vy, a, w, tx, ty, dx, dy, da, hx0, hy0; boolean drag; }
     Body[] bodies = new Body[0];
     float BS = 40, BM = 1;
 
     // reloj
     boolean ckOn; float ckRes = 3; int ckGw, ckGh; float[] ckD; String ckKey = "";
+    boolean clockBottom = false;                          // en la pantalla de bloqueo la hora va abajo
+    float[] holes = new float[0]; float holeHX, holeHY; // centros de los hoyos y medio tamaño de cada uno
+    float colonX = -1, colonY = -1, colonH;              // punto de arriba de los dos puntos: ancla del hilo
+    float goalT = 0;                                      // celebración al meter la bola
     long fastStart = System.currentTimeMillis(), fastT0 = System.nanoTime();
 
     // dibujo
@@ -92,7 +96,7 @@ public final class Sim {
     static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4;
     float shrink = 0, restT = 0;                       // shrink: 0 = tamaño normal, 1 = un solo píxel
     int creature = IDLE; float morph = 0;               // morph: 0 = figura original, 1 = pez
-    float pivX, pivY, pLen, pDirX, pDirY, pAmp, pTime, pHalf = 1f;
+    float pivX, pivY, pLen, pDirX, pDirY, pAmp, pTime, pHalf = 1f, pPhase; boolean pAnchor;
     float heading, wag;
     final long[] taps = new long[6]; int nTaps = 0;
     public float flash = 0;                             // destello al detectar un toque (para el resplandor)
@@ -133,6 +137,7 @@ public final class Sim {
             Body b = new Body();
             b.x = WW * (k + 1) / (nb + 1);
             b.y = isContainer() ? WH * (nb > 2 ? (k % 2 == 1 ? .62f : .42f) : .52f) : WH * (.36f - (k % 2) * .08f);
+            b.hx0 = b.x; b.hy0 = b.y;
             bodies[k] = b;
         }
         float shapeArea = nb > 0 ? shapeAreaK() * BS * BS : 0;
@@ -253,16 +258,17 @@ public final class Sim {
     // ---------------- reloj ----------------
     static final Map<Character, String[]> FONT = new HashMap<>();
     static {
-        FONT.put('0', new String[]{"01110", "10001", "10011", "10101", "11001", "10001", "01110"});
-        FONT.put('1', new String[]{"00100", "01100", "00100", "00100", "00100", "00100", "01110"});
-        FONT.put('2', new String[]{"01110", "10001", "00001", "00010", "00100", "01000", "11111"});
-        FONT.put('3', new String[]{"11110", "00001", "00001", "01110", "00001", "00001", "11110"});
-        FONT.put('4', new String[]{"00010", "00110", "01010", "10010", "11111", "00010", "00010"});
-        FONT.put('5', new String[]{"11111", "10000", "11110", "00001", "00001", "10001", "01110"});
-        FONT.put('6', new String[]{"00110", "01000", "10000", "11110", "10001", "10001", "01110"});
-        FONT.put('7', new String[]{"11111", "00001", "00010", "00100", "01000", "01000", "01000"});
-        FONT.put('8', new String[]{"01110", "10001", "10001", "01110", "10001", "10001", "01110"});
-        FONT.put('9', new String[]{"01110", "10001", "10001", "01111", "00001", "00010", "01100"});
+        // H = hoyo (vacío, es la meta de la bola). Los números cerrados tienen una abertura para que la bola entre.
+        FONT.put('0', new String[]{"01010", "10001", "10001", "10001", "10001", "10H01", "01110"});   // abierto arriba
+        FONT.put('1', new String[]{"00100", "01100", "0H100", "00100", "00100", "00100", "01110"});   // hoyo bajo la bandera
+        FONT.put('2', new String[]{"01110", "10001", "0H001", "00010", "00100", "01000", "11111"});
+        FONT.put('3', new String[]{"11110", "00001", "00H01", "01110", "00001", "00001", "11110"});
+        FONT.put('4', new String[]{"00010", "00110", "00010", "1H010", "11111", "00010", "00010"});   // diagonal abierta
+        FONT.put('5', new String[]{"11111", "10000", "11110", "00001", "0H001", "10001", "01110"});
+        FONT.put('6', new String[]{"00110", "01000", "10000", "11010", "10001", "1H001", "01110"});   // lazo abierto arriba
+        FONT.put('7', new String[]{"11111", "000H1", "00010", "00100", "01000", "01000", "01000"});   // hoyo bajo la barra
+        FONT.put('8', new String[]{"01110", "10001", "10001", "01110", "00001", "10H01", "01110"});   // lazo de abajo abierto
+        FONT.put('9', new String[]{"01110", "10001", "10H01", "00111", "00001", "00010", "01100"});   // el 9 no se cierra
         FONT.put(':', new String[]{"0", "0", "1", "0", "1", "0", "0"});
     }
     Calendar nowT() {
@@ -277,24 +283,34 @@ public final class Sim {
         if (C.c24 == 0) { hh = hh % 12; if (hh == 0) hh = 12; }
         return (C.c24 != 0 ? String.format("%02d", hh) : String.valueOf(hh)) + ":" + String.format("%02d", mm);
     }
+    public synchronized void setClockBottom(boolean b) {
+        if (b == clockBottom) return;
+        clockBottom = b; buildClock(true);
+    }
     public void buildClock(boolean force) {
         ckOn = C.clock != 0;
-        if (!ckOn) { ckD = null; return; }
-        String txt = clockText(), key = txt + "|" + C.csize + "|" + WH + "|" + C.c24 + "|" + cols + "x" + rows;
+        if (!ckOn) { ckD = null; holes = new float[0]; colonX = -1; return; }
+        String txt = clockText(), key = txt + "|" + C.csize + "|" + WH + "|" + C.c24 + "|" + cols + "x" + rows + "|" + clockBottom;
         if (!force && key.equals(ckKey)) return;
         ckKey = key;
         int fw = 0; for (char ch : txt.toCharArray()) fw += FONT.get(ch)[0].length() + 1; fw -= 1;
         float lw = WW / cols, lh = WH / rows;
         float fpWant = Math.min(WW * (C.csize / 100f) * .92f / fw, WH * .16f / 7);
         int nl = Math.max(1, Math.round(fpWant / lw));
+        while (nl > 1 && fw * nl * lw > WW * .97f) nl--;              // la hora nunca se sale de la pantalla
         float fpx = nl * lw, fpy = nl * lh;
-        float x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw, y0 = Math.round(WH * .2f / lh) * lh;
+        float x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw;
+        float y0 = Math.round((clockBottom ? WH * .86f - 7 * fpy : WH * .2f) / lh) * lh;
+        float[] hl = new float[40]; int nh = 0;
         float[] boxes = new float[400]; int nbx = 0; float cx = x0;
         for (char ch : txt.toCharArray()) {
             String[] g = FONT.get(ch);
-            for (int r = 0; r < 7; r++) for (int c = 0; c < g[r].length(); c++) if (g[r].charAt(c) == '1' && nbx < boxes.length - 1) {
-                boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy;
+            for (int r = 0; r < 7; r++) for (int c = 0; c < g[r].length(); c++) {
+                char k = g[r].charAt(c);
+                if (k == '1' && nbx < boxes.length - 1) { boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
+                if (k == 'H' && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
             }
+            if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 2.5f * fpy; colonH = fpy * .5f; }
             cx += (g[0].length() + 1) * fpx;
         }
         int gw = (int) Math.ceil(WW / ckRes) + 1, gh = (int) Math.ceil(WH / ckRes) + 1;
@@ -313,6 +329,7 @@ public final class Sim {
             d[j * gw + i] = m;
         }
         ckGw = gw; ckGh = gh; ckD = d;
+        holes = java.util.Arrays.copyOf(hl, nh); holeHX = fpx * .5f; holeHY = fpy * .5f;
     }
     float sdfClock(float x, float y) {
         if (ckD == null) return 99;
@@ -551,30 +568,47 @@ public final class Sim {
     // ---------------- criatura ----------------
     /** Un toque (atrás o sobre la figura). Toques seguidos: al 3.º péndulo, desde el 4.º pez. */
     int burst = 0; long burstStart, lastTapMs = -10_000; public float tapShow = 0;
+    /** Toques en la pantalla: 3 con un dedo sacan el hilo (péndulo); 3 con dos dedos, el pez. */
+    int sBurst, sFingers; long sStart, sLast = -10_000; boolean dotsTwo;
+    public synchronized void screenTap(int fingers, long tMs) {
+        flash = 1; tapShow = 1.6f;
+        if (tMs - sLast > 1300 || fingers != sFingers) { sBurst = 0; sStart = tMs; sFingers = fingers; }
+        sBurst++; sLast = tMs; burst = sBurst; dotsTwo = fingers >= 2;
+        Body b = creatureBody();
+        if (b == null || sBurst != 3) return;
+        if (fingers >= 2) startFish(b);
+        else startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - sStart) / 2000f)));
+    }
+    void startFish(Body b) {
+        if (creature == PEZ) return;
+        creature = PEZ;
+        heading = b.vx != 0 || b.vy != 0 ? (float) Math.atan2(b.vy, b.vx) : rnd.nextFloat() * 6.283f;
+        b.a = heading;
+    }
     public synchronized void tap(long tMs) {
         flash = 1;
         if (tMs - lastTapMs > 1300) { burst = 0; burstStart = tMs; }   // una pausa larga empieza una serie nueva
-        burst++; lastTapMs = tMs; tapShow = 1.6f;
+        burst++; lastTapMs = tMs; tapShow = 1.6f; dotsTwo = false;
         Body b = creatureBody();
         if (b == null) return;
         if (burst == 3) {
             startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - burstStart) / 2000f)));   // el vaivén sigue tu ritmo
-        } else if (burst >= 4 && creature != PEZ) {
-            creature = PEZ;
-            heading = b.vx != 0 || b.vy != 0 ? (float) Math.atan2(b.vy, b.vx) : rnd.nextFloat() * 6.283f;
-            b.a = heading;
-        }
+        } else if (burst >= 4) startFish(b);
     }
     void startPendulum(Body b, float halfT) {
-        if (creature != PENDULO) {
-            float gm = hypot(gx, gy); pDirX = gm > 0 ? gx / gm : 0; pDirY = gm > 0 ? gy / gm : 1;
-            pLen = Math.max(BS * 1.6f, Math.min(WH * .16f, (b.y - pDirY * 0) - 4));
-            pivX = b.x - pDirX * pLen; pivY = b.y - pDirY * pLen;
-            if (pivY < 2) { pivY = 2; pLen = Math.max(BS, b.y - pivY); }
-            pTime = 0; pAmp = 0; b.a = 0;
-        }
         pHalf = Math.max(.5f, Math.min(1.6f, halfT));
-        pAmp = Math.min(.8f, pAmp + .4f);
+        if (creature == PENDULO) { pAmp = Math.min(1.2f, pAmp + .4f); return; }   // más toques: más impulso
+        float gm = hypot(gx, gy); pDirX = gm > 0 ? gx / gm : 0; pDirY = gm > 0 ? gy / gm : 1;
+        pAnchor = ckOn && colonX >= 0;
+        if (pAnchor) { pivX = colonX; pivY = colonY + colonH; }          // el hilo sale del punto de arriba de los dos puntos
+        else { pivX = b.x - pDirX * Math.min(WH * .16f, b.y - 4); pivY = Math.max(2, b.y - pDirY * Math.min(WH * .16f, b.y - 4)); }
+        float vx = b.x - pivX, vy = b.y - pivY, L = hypot(vx, vy);
+        pLen = Math.max(BS * 1.6f, Math.min(WH * .35f, L));
+        float th0 = L > 0 ? (float) Math.atan2(pDirX * vy - pDirY * vx, pDirX * vx + pDirY * vy) : 0;
+        th0 = Math.max(-1.2f, Math.min(1.2f, th0));
+        pAmp = Math.max(Math.abs(th0), .45f);
+        pPhase = (float) Math.acos(Math.max(-1, Math.min(1, th0 / pAmp)));
+        pTime = 0; b.a = 0;
         creature = PENDULO;
     }
     /** Al soltar el anillo jalado de la cuerda: sale disparado como de una cauchera. */
@@ -589,25 +623,40 @@ public final class Sim {
     void creatureStep(Body b, float dt) {
         float sec = dt / 60f;
         if (creature == BALA) {
+            // Bola de laberinto: rueda con la inclinación del cel sobre los números hasta caer en un hoyo.
             shrink = Math.min(1, shrink + sec / .25f);
             morph = Math.max(0, morph - sec / .3f);
-            b.vx = (b.vx + gx * dt) * .998f; b.vy = (b.vy + gy * dt) * .998f;
-            b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
-            float r = BS * scaleOf(b);
-            if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * .75f; b.vy *= .92f; } else if (b.x > WW - r) { b.x = WW - r; b.vx = -Math.abs(b.vx) * .75f; b.vy *= .92f; }
-            if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy) * .75f; b.vx *= .92f; } else if (b.y > WH - r) { b.y = WH - r; b.vy = -Math.abs(b.vy) * .75f; b.vx *= .92f; }
-            if (hasStatic()) {                          // rebota en los números y en lo que dibujaste
-                float d = sdfStatic(b.x, b.y);
-                if (d < r) {
-                    float e = 1.5f, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
+            b.vx = (b.vx + gx * dt) * .996f; b.vy = (b.vy + gy * dt) * .996f;
+            float sp = hypot(b.vx, b.vy); if (sp > 10) { b.vx *= 10 / sp; b.vy *= 10 / sp; }
+            b.x += b.vx * dt; b.y += b.vy * dt;
+            float r = pixelR() * .75f, rest = .35f;
+            if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * rest; b.vy *= .97f; } else if (b.x > WW - r) { b.x = WW - r; b.vx = -Math.abs(b.vx) * rest; b.vy *= .97f; }
+            if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy) * rest; b.vx *= .97f; } else if (b.y > WH - r) { b.y = WH - r; b.vy = -Math.abs(b.vy) * rest; b.vx *= .97f; }
+            if (hasStatic()) {
+                for (int it = 0; it < 2; it++) {
+                    float d = sdfStatic(b.x, b.y);
+                    if (d >= r) break;
+                    float e = 1f, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
                     float l = hypot(nx, ny); if (l == 0) l = 1; nx /= l; ny /= l;
                     b.x += nx * (r - d); b.y += ny * (r - d);
                     float vn = b.vx * nx + b.vy * ny;
-                    if (vn < 0) { b.vx -= 1.75f * vn * nx; b.vy -= 1.75f * vn * ny; b.vx *= .95f; b.vy *= .95f; }
+                    if (vn < 0) {                          // rebote suave y roce, como una bola en un laberinto
+                        b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+                        float tx = b.vx - (b.vx * nx + b.vy * ny) * nx, ty = b.vy - (b.vx * nx + b.vy * ny) * ny;
+                        b.vx -= tx * .02f; b.vy -= ty * .02f;
+                    }
                 }
             }
-            if (hypot(b.vx, b.vy) < .3f) restT += sec; else restT = 0;
-            if (restT > .6f) { creature = VUELTA; b.vx = b.vy = 0; }     // se detuvo: vuelve a ser anillo
+            for (int h = 0; h < holes.length; h += 2) {    // los hoyos: si la bola pasa por uno, cae
+                float dx = holes[h] - b.x, dy = holes[h + 1] - b.y;
+                if (Math.abs(dx) < holeHX * 1.3f && Math.abs(dy) < holeHY * 1.3f) { b.vx += dx * .04f; b.vy += dy * .04f; }
+                if (Math.abs(dx) < holeHX * .6f && Math.abs(dy) < holeHY * .6f) {
+                    goalT = 1.8f; flash = 1;
+                    b.x = b.hx0; b.y = b.hy0; b.vx = b.vy = 0; b.a = 0;
+                    creature = VUELTA; shrink = 1;          // ¡adentro! el anillo reaparece en su lugar
+                    break;
+                }
+            }
             return;
         }
         if (creature == VUELTA) {
@@ -618,8 +667,10 @@ public final class Sim {
         }
         if (creature == PENDULO) {
             morph = Math.max(0, morph - sec / .8f);
+            shrink = Math.max(0, shrink - sec / .6f);
+            if (pAnchor && colonX >= 0) { pivX = colonX; pivY = colonY + colonH; }   // sigue a la hora si cambia de lugar
             pTime += sec;
-            float th = pAmp * (float) Math.sin(Math.PI * pTime / pHalf);
+            float th = pAmp * (float) Math.cos(Math.PI * pTime / pHalf + pPhase);
             float c = (float) Math.cos(th), s = (float) Math.sin(th);
             float dx = pDirX * c - pDirY * s, dy = pDirX * s + pDirY * c;
             float nx = pivX + dx * pLen, ny = pivY + dy * pLen;
@@ -767,6 +818,7 @@ public final class Sim {
         if (touching) stir(tx0, ty0, 0, 0);
         flash *= .85f;
         tapShow = Math.max(0, tapShow - el / 1000f);
+        goalT = Math.max(0, goalT - el / 1000f);
         rasterize();
     }
 
@@ -826,6 +878,8 @@ public final class Sim {
             float v = hasB ? sdfShapes(wx, wy) : 1e9f;
             if (drAny && drG[id] != 0) v = -1e6f;
             if (ckOn && sdfClock(wx, wy) < 0) v = -2e6f;
+            for (int h = 0; h < holes.length; h += 2)
+                if (Math.abs(wx - holes[h]) < holeHX && Math.abs(wy - holes[h + 1]) < holeHY) { v = -3e6f; break; }
             shp[id] = v;
         }
         Pal P = getPal(C.color), P2 = getPal(C.color2);
@@ -856,10 +910,18 @@ public final class Sim {
             }
             if (hasB || hasC) {
                 float sd = shp[id], sb = 0; boolean solid = false;
+                if (sd < -2.5e6f) {                                       // hoyo: un LED tenue que palpita
+                    float pulse = .38f + .17f * (float) Math.sin(tClock * 4);
+                    if (b < pulse) { r = CC[0]; g = CC[1]; bl = CC[2]; b = pulse; }
+                    sd = 1; sb = 0;
+                }
                 if (sd < -1e5f) { sb = 1; solid = true; }
                 else if (cont) { float a = Math.abs(sd); if (a < edge) sb = .55f * (1 - a / edge * .5f); }
                 else if (sd < 0) { sb = sd > -edge ? 1 : .8f; solid = true; }
-                if (solid || sb > b) { int[] K = sd < -1.5e6f ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb; }
+                if (solid || sb > b) {
+                    int[] K = sd < -1.5e6f ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb;
+                    if (goalT > 0 && sd < -1.5e6f) { float w = Math.min(1, goalT) * (.5f + .5f * (float) Math.sin(tClock * 20)); r += (255 - r) * w; g += (255 - g) * w; bl += (255 - bl) * w; }
+                }
             }
             if (creature == PENDULO && bodies.length > 0 && b < .5f && shp[id] > 0) {     // la cuerda del péndulo
                 Body cb = creatureBody();
@@ -870,7 +932,7 @@ public final class Sim {
             if (tapShow > 0 && burst > 0 && y == rows - 3) {                            // contador de toques: un punto por toque
                 int k = Math.min(burst, 8), x0 = cols / 2 - (k - 1);
                 if (x >= x0 && x <= x0 + 2 * (k - 1) && (x - x0) % 2 == 0) {
-                    int[] K = burst >= 4 ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
+                    int[] K = burst >= 4 || dotsTwo ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
                 }
             }
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);

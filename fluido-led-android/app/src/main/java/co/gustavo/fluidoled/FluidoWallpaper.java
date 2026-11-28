@@ -8,6 +8,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
+import android.app.KeyguardManager;
 import android.app.WallpaperManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -36,7 +37,7 @@ public class FluidoWallpaper extends WallpaperService {
         private SurfaceHolder holder;
         private int width, height;
         private volatile boolean visible, running, needConfig = true;
-        private long lastFrame, lastDiag;
+        private long lastFrame, lastDiag, lastLockCheck;
         private int nTouch, nCommand, nBackTap, nFigureTap;
         private String lastCommand = "";
 
@@ -47,7 +48,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 9);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 10);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -116,6 +117,11 @@ public class FluidoWallpaper extends WallpaperService {
             lastFrame = now;
             sim.frame(ms);
             if (now - lastDiag > 1000) { lastDiag = now; writeDiag(); }
+            if (now - lastLockCheck > 300) {      // en la pantalla de bloqueo la hora va abajo (arriba la tapan las notificaciones)
+                lastLockCheck = now;
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                sim.setClockBottom(km != null && km.isKeyguardLocked());
+            }
             Canvas c = null;
             try {
                 c = holder.getSurface().lockHardwareCanvas();
@@ -165,29 +171,31 @@ public class FluidoWallpaper extends WallpaperService {
         public Bundle onCommand(String action, int x, int y, int z, Bundle extras, boolean resultRequested) {
             nCommand++; lastCommand = action;
             if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
-                boolean onFig = sim.onFigure(x, y);
                 sim.touchDown(x, y);
                 handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
-                if (onFig) { nFigureTap++; sim.tap(SystemClock.uptimeMillis()); }   // sobre la figura cuenta para el péndulo y el pez
+                nFigureTap++; sim.screenTap(1, SystemClock.uptimeMillis());
             }
             return null;
         }
 
+        private int fingers; private boolean moved;
         @Override
         public void onTouchEvent(MotionEvent e) {
             lastRawTouch = SystemClock.uptimeMillis();
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) nTouch++;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY();
-                    downOnFigure = sim.onFigure(e.getX(), e.getY());
+                    nTouch++;
+                    downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY(); fingers = 1; moved = false;
                     sim.touchDown(e.getX(), e.getY()); break;
-                case MotionEvent.ACTION_MOVE: sim.touchMove(e.getX(), e.getY()); break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    fingers = Math.max(fingers, e.getPointerCount()); break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > 40) moved = true;
+                    sim.touchMove(e.getX(), e.getY()); break;
                 case MotionEvent.ACTION_UP:
                     sim.touchUp();
-                    // respaldo: un toque corto sobre la figura cuenta igual que un toque atrás
-                    if (downOnFigure && SystemClock.uptimeMillis() - downT < 300 && Math.hypot(e.getX() - downX, e.getY() - downY) < 40)
-                    { nFigureTap++; sim.tap(SystemClock.uptimeMillis()); }
+                    // toque corto sin arrastrar: cuenta para los gestos (1 dedo: hilo, 2 dedos: pez)
+                    if (!moved && SystemClock.uptimeMillis() - downT < 350) { nFigureTap++; sim.screenTap(fingers, SystemClock.uptimeMillis()); }
                     break;
                 case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
             }

@@ -131,9 +131,14 @@
   <div class="sl"><span>Sensibilidad</span><input id="s-asens" type="range" min="20" max="200" step="10"><span id="v-asens"></span></div>
   <div class="note">El fluido salta con los golpes graves de la música. El micrófono se pide cada vez que abres la página.</div>
 
-  <h2>Toques en la parte trasera</h2>
-  <div class="sl"><span>Sensibilidad</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
-  <div class="note">Solo en el fondo de pantalla, con una figura activa. Toques seguidos atrás (o sobre la figura): con 3 la figura se vuelve un péndulo que oscila a tu ritmo (agárrala, jálala de la cuerda y suéltala: sale disparada como un píxel, rebota y al detenerse vuelve a su forma); con 4 o más se vuelve un pez que nada en círculos y persigue tu dedo. Cada toque detectado enciende un punto abajo de la pantalla.</div>
+  <h2>Gestos (en el fondo de pantalla)</h2>
+  <div class="note">Con una figura activa, en la pantalla de inicio:<br>
+  · 3 toques con <b>un dedo</b>: sale un hilo desde el punto de arriba de los dos puntos de la hora y la figura queda colgando como péndulo.<br>
+  · Jálala del hilo y suéltala: sale disparada como un píxel. Inclina el cel para moverla por los números, como un laberinto, hasta meterla en un hoyo (los LEDs que palpitan dentro de cada número).<br>
+  · 3 toques con <b>dos dedos</b>: se vuelve un pez que nada en círculos y persigue tu dedo.<br>
+  · Toques atrás del cel: 3 = péndulo, 4 o más = pez.<br>
+  En la pantalla de bloqueo la hora se muestra abajo para que no la tapen las notificaciones.</div>
+  <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
   <div id="diag-box" style="display:none">
     <h3>Diagnóstico (lo que el fondo está recibiendo)</h3>
@@ -343,11 +348,12 @@ const isDynamic = () => hasShapes() && (C.mode === 'flota' || C.mode === 'hunde'
 
 // ---- reloj: campo de distancia precalculado ----
 const FONT = {
-  '0':['01110','10001','10011','10101','11001','10001','01110'], '1':['00100','01100','00100','00100','00100','00100','01110'],
-  '2':['01110','10001','00001','00010','00100','01000','11111'], '3':['11110','00001','00001','01110','00001','00001','11110'],
-  '4':['00010','00110','01010','10010','11111','00010','00010'], '5':['11111','10000','11110','00001','00001','10001','01110'],
-  '6':['00110','01000','10000','11110','10001','10001','01110'], '7':['11111','00001','00010','00100','01000','01000','01000'],
-  '8':['01110','10001','10001','01110','10001','10001','01110'], '9':['01110','10001','10001','01111','00001','00010','01100'],
+  // mismos números que el fondo: con abertura y un hoyo (H) donde debe caer la bola
+  '0':['01010','10001','10001','10001','10001','10H01','01110'], '1':['00100','01100','0H100','00100','00100','00100','01110'],
+  '2':['01110','10001','0H001','00010','00100','01000','11111'], '3':['11110','00001','00H01','01110','00001','00001','11110'],
+  '4':['00010','00110','00010','1H010','11111','00010','00010'], '5':['11111','10000','11110','00001','0H001','10001','01110'],
+  '6':['00110','01000','10000','11010','10001','1H001','01110'], '7':['11111','000H1','00010','00100','01000','01000','01000'],
+  '8':['01110','10001','10001','01110','00001','10H01','01110'], '9':['01110','10001','10H01','00111','00001','00010','01100'],
   ':':['0','0','1','0','1','0','0'],
 };
 const CK = {on:false, res:3, gw:0, gh:0, d:null, key:''};
@@ -371,7 +377,8 @@ function buildClock(force) {
   // alinear cada píxel de la fuente con la grilla de LEDs para que se vea nítido
   const lw = WW / cols, lh = WH / rows;
   const fpWant = Math.min(WW * (C.csize / 100) * .92 / fw, WH * .16 / 7);
-  const nl = Math.max(1, Math.round(fpWant / lw));
+  let nl = Math.max(1, Math.round(fpWant / lw));
+  while (nl > 1 && fw * nl * lw > WW * .97) nl--;   // la hora nunca se sale de la pantalla
   const fpx = nl * lw, fpy = nl * lh;
   const x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw, y0 = Math.round(WH * .2 / lh) * lh;
   const boxes = []; let cx = x0;
