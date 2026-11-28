@@ -49,7 +49,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 13);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 14);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -176,7 +176,7 @@ public class FluidoWallpaper extends WallpaperService {
             if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
                 sim.touchDown(x, y);
                 handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
-                nFigureTap++; sim.screenTap(1, SystemClock.uptimeMillis());
+                nFigureTap++; sim.screenTap(1, SystemClock.uptimeMillis(), x, y);
             }
             return null;
         }
@@ -198,7 +198,7 @@ public class FluidoWallpaper extends WallpaperService {
                 case MotionEvent.ACTION_UP:
                     sim.touchUp();
                     // toque corto sin arrastrar: cuenta para los gestos (1 dedo: hilo, 2 dedos: pez)
-                    if (!moved && SystemClock.uptimeMillis() - downT < 350) { nFigureTap++; sim.screenTap(fingers, SystemClock.uptimeMillis()); }
+                    if (!moved && SystemClock.uptimeMillis() - downT < 350) { nFigureTap++; sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY); }
                     break;
                 case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
             }

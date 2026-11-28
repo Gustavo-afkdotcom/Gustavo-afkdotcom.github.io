@@ -151,7 +151,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
                 sim.touchMove(e.getX(), e.getY()); break;
             case MotionEvent.ACTION_UP:
                 sim.touchUp();
-                if (!moved && SystemClock.uptimeMillis() - downT < 350) sim.screenTap(fingers, SystemClock.uptimeMillis());
+                if (!moved && SystemClock.uptimeMillis() - downT < 350) sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
                 break;
             case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
         }

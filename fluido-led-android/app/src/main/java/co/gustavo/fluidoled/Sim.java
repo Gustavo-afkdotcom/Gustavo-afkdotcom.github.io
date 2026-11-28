@@ -96,7 +96,8 @@ public final class Sim {
     byte[] drG; float[] drD; boolean drAny;
 
     // criatura: la primera figura se vuelve péndulo o pez con toques en la parte trasera
-    static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4;
+    static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4, TELA = 5;
+    boolean armed; float armedT, ropeT;                  // telaraña: activado y animación del hilo al dispararse
     float shrink = 0, restT = 0;                       // shrink: 0 = tamaño normal, 1 = un solo píxel
     int creature = IDLE; float morph = 0;               // morph: 0 = figura original, 1 = pez
     float pivX, pivY, pLen, pDirX, pDirY, pAmp, pTime, pHalf = 1f, pPhase; boolean pAnchor;
@@ -574,16 +575,21 @@ public final class Sim {
     // ---------------- criatura ----------------
     /** Un toque (atrás o sobre la figura). Toques seguidos: al 3.º péndulo, desde el 4.º pez. */
     int burst = 0; long burstStart, lastTapMs = -10_000; public float tapShow = 0;
-    /** Toques en la pantalla: 3 con un dedo sacan el hilo (péndulo); 3 con dos dedos, el pez. */
-    int sBurst, sFingers; long sStart, sLast = -10_000; boolean dotsTwo;
-    public synchronized void screenTap(int fingers, long tMs) {
-        flash = 1; tapShow = 1.6f;
-        if (tMs - sLast > 1300 || fingers != sFingers) { sBurst = 0; sStart = tMs; sFingers = fingers; }
-        sBurst++; sLast = tMs; burst = sBurst; dotsTwo = fingers >= 2;
+    /**
+     * Toques en la pantalla (con cualquier dedo o combinación de dedos), como Spider-Man:
+     * 1) toque en la figura: se activa; 2) toque en cualquier punto: dispara una telaraña y se ancla ahí;
+     * 3) agarrar la figura, jalar y soltar: sale disparada (más estiras, más fuerza) y rebota.
+     */
+    public synchronized void screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
-        if (b == null || sBurst != 3) return;
-        if (fingers >= 2) startFish(b);
-        else startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - sStart) / 2000f)));
+        if (b == null) return;
+        float x = toWX(sx), y = toWY(sy);
+        if (hits(b, x, y) && creature != BALA && creature != PEZ) { armed = true; armedT = 5; flash = 1; return; }
+        if (armed && creature != BALA) {
+            armed = false; flash = 1;
+            pivX = x; pivY = y; pLen = Math.max(BS * 1.2f, hypot(b.x - x, b.y - y));
+            ropeT = 0; creature = TELA; morph = 0;
+        }
     }
     void startFish(Body b) {
         if (creature == PEZ) return;
@@ -594,7 +600,7 @@ public final class Sim {
     public synchronized void tap(long tMs) {
         flash = 1;
         if (tMs - lastTapMs > 1300) { burst = 0; burstStart = tMs; }   // una pausa larga empieza una serie nueva
-        burst++; lastTapMs = tMs; tapShow = 1.6f; dotsTwo = false;
+        burst++; lastTapMs = tMs; tapShow = 1.6f;
         Body b = creatureBody();
         if (b == null) return;
         if (burst == 3) {
@@ -626,8 +632,30 @@ public final class Sim {
         b.vx = vx0; b.vy = vy0; b.w = (rnd.nextFloat() - .5f) * .2f;
         creature = BALA; restT = 0;
     }
+    /** Soltar la figura jalada de la telaraña: la tela estirada la dispara hacia el ancla. */
+    void launchWeb(Body b) {
+        float dx = pivX - b.x, dy = pivY - b.y, d = hypot(dx, dy), stretch = d - pLen;
+        if (stretch < BS * .4f) return;                         // casi sin estirar: sigue colgando y balanceándose
+        float k = .16f, sp = Math.min(16, stretch * k);
+        b.vx = dx / d * sp; b.vy = dy / d * sp; b.w = (rnd.nextFloat() - .5f) * .2f;
+        creature = BALA; restT = 0;
+    }
     void creatureStep(Body b, float dt) {
         float sec = dt / 60f;
+        if (creature == TELA) {                                // cuelga de la telaraña con física real (cuerda que se tensa)
+            shrink = Math.max(0, shrink - sec / .6f);
+            ropeT = Math.min(1, ropeT + sec / .15f);
+            b.vx = (b.vx + gx * dt) * .996f; b.vy = (b.vy + gy * dt) * .996f;
+            b.x += b.vx * dt; b.y += b.vy * dt;
+            float dx = b.x - pivX, dy = b.y - pivY, d = hypot(dx, dy);
+            if (d > pLen && ropeT >= 1) {
+                float nx = dx / d, ny = dy / d;
+                b.x = pivX + nx * pLen; b.y = pivY + ny * pLen;
+                float vr = b.vx * nx + b.vy * ny; if (vr > 0) { b.vx -= vr * nx; b.vy -= vr * ny; }
+            }
+            b.a += (b.vx * .02f - b.a * .05f) * dt;
+            return;
+        }
         if (creature == BALA) {
             // Bola de laberinto: rueda con la inclinación del cel sobre los números hasta caer en un hoyo.
             shrink = Math.min(1, shrink + sec / .25f);
@@ -635,7 +663,7 @@ public final class Sim {
             b.vx = (b.vx + gx * dt) * .996f; b.vy = (b.vy + gy * dt) * .996f;
             float sp = hypot(b.vx, b.vy); if (sp > 10) { b.vx *= 10 / sp; b.vy *= 10 / sp; }
             b.x += b.vx * dt; b.y += b.vy * dt;
-            float r = pixelR() * .75f, rest = .35f;
+            float r = pixelR() * .75f, rest = .5f;
             if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * rest; b.vy *= .97f; } else if (b.x > WW - r) { b.x = WW - r; b.vx = -Math.abs(b.vx) * rest; b.vy *= .97f; }
             if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy) * rest; b.vx *= .97f; } else if (b.y > WH - r) { b.y = WH - r; b.vy = -Math.abs(b.vy) * rest; b.vx *= .97f; }
             if (hasStatic()) {
@@ -670,7 +698,7 @@ public final class Sim {
         if (creature == VUELTA) {
             shrink = Math.max(0, shrink - sec / .9f);
             b.vx = b.vy = 0; b.a *= .9f;
-            if (shrink == 0) { creature = IDLE; if (rehang) { rehang = false; startPendulum(b, 1f); } }   // listo para otro tiro
+            if (shrink == 0) { creature = IDLE; if (rehang) { rehang = false; armed = true; armedT = 8; } }   // listo para otro tiro: ya activado
             return;
         }
         if (creature == PENDULO) {
@@ -796,6 +824,7 @@ public final class Sim {
     public synchronized void touchUp() {
         touching = false;
         if (dragBody != null && dragBody == creatureBody() && creature == PENDULO) { dragBody.drag = false; launch(dragBody); dragBody = null; return; }
+        if (dragBody != null && dragBody == creatureBody() && creature == TELA) { dragBody.drag = false; launchWeb(dragBody); dragBody = null; return; }
         if (dragBody != null) { dragBody.drag = false; if (!isDynamic() && !isCreature(dragBody)) dragBody.vx = dragBody.vy = 0; dragBody = null; }   // el píxel atrapado sale lanzado
     }
     void stir(float x, float y, float dx, float dy) {
@@ -827,6 +856,7 @@ public final class Sim {
         flash *= .85f;
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
+        if (armed) { armedT -= el / 1000f; if (armedT <= 0) armed = false; }
         if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
         rasterize();
     }
@@ -959,19 +989,23 @@ public final class Sim {
                 else if (sd < 0) { sb = sd > -edge ? 1 : .8f; solid = true; }
                 if (solid || sb > b) {
                     int[] K = sd < -1.5e6f ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb;
+                    if (armed && K == SC) { float w = .5f + .5f * (float) Math.sin(tClock * 10); r += (255 - r) * w * .6f; g += (255 - g) * w * .6f; bl += (255 - bl) * w * .6f; }   // activada: palpita
                     if (goalT > 0 && sd < -1.5e6f) { float w = Math.min(1, goalT) * (.5f + .5f * (float) Math.sin(tClock * 20)); r += (255 - r) * w; g += (255 - g) * w; bl += (255 - bl) * w; }
                 }
             }
-            if (creature == PENDULO && bodies.length > 0 && b < .5f && shp[id] > 0) {     // la cuerda del péndulo
+            if ((creature == PENDULO || creature == TELA) && bodies.length > 0 && b < .6f && shp[id] > 0) {   // el hilo / la telaraña
                 Body cb = creatureBody();
-                float wx = (x + .5f) * lw, wy = (y + .5f) * lh, sx = cb.x - pivX, sy = cb.y - pivY, l2 = sx * sx + sy * sy;
-                float t = l2 > 0 ? Math.max(0, Math.min(1, ((wx - pivX) * sx + (wy - pivY) * sy) / l2)) : 0;
-                if (hypot(wx - pivX - sx * t, wy - pivY - sy * t) < Math.max(lw, lh) * .5f) { r = SC[0]; g = SC[1]; bl = SC[2]; b = .5f; }
+                float rt = creature == TELA ? ropeT : 1;                                   // la telaraña sale disparada desde la figura
+                float ax = cb.x + (pivX - cb.x) * rt, ay = cb.y + (pivY - cb.y) * rt;
+                float wx = (x + .5f) * lw, wy = (y + .5f) * lh, sx = cb.x - ax, sy = cb.y - ay, l2 = sx * sx + sy * sy;
+                float t = l2 > 0 ? Math.max(0, Math.min(1, ((wx - ax) * sx + (wy - ay) * sy) / l2)) : 0;
+                if (hypot(wx - ax - sx * t, wy - ay - sy * t) < Math.max(lw, lh) * .5f) { r = SC[0]; g = SC[1]; bl = SC[2]; b = creature == TELA ? .6f : .5f; }
+                if (creature == TELA && rt >= 1 && hypot(wx - pivX, wy - pivY) < Math.max(lw, lh) * .9f) { r = 255; g = 255; bl = 255; b = 1; }   // punto de anclaje
             }
             if (tapShow > 0 && burst > 0 && y == rows - 3) {                            // contador de toques: un punto por toque
                 int k = Math.min(burst, 8), x0 = cols / 2 - (k - 1);
                 if (x >= x0 && x <= x0 + 2 * (k - 1) && (x - x0) % 2 == 0) {
-                    int[] K = burst >= 4 || dotsTwo ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
+                    int[] K = burst >= 4 ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
                 }
             }
             if (overlay[id] == 1) { r = HC[0]; g = HC[1]; bl = HC[2]; b = 1; }
