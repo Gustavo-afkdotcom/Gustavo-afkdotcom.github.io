@@ -36,8 +36,7 @@ public final class Aesthetics {
         c.color = hsv(h, s1, 1);
         c.mix = r.nextFloat() < .4f ? 0 : 20 + r.nextInt(5) * 10;
         c.color2 = hsv(h2, .6f + r.nextFloat() * .4f, 1);
-        // la hora: blanca, o un tercer tono que no choque con el fluido
-        c.ccolor = r.nextFloat() < .45f ? "blanco" : hsv(h + 90 + r.nextInt(3) * 60, .45f + r.nextFloat() * .4f, 1);
+        c.ccolor = "auto";                                           // la hora: un tono saturado lejos del fluido (nunca blanca: se confunde con la espuma)
         c.scolor = "auto";                                            // la figura y la bola siempre en contraste
         String[] leds = {"redondo", "redondo", "cuadrado", "pixel"};
         c.led = leds[r.nextInt(leds.length)];

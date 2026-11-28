@@ -147,6 +147,8 @@
   <div class="note">Mete la bola en el hoyo del número que cambia cada minuto. Cada bola que metas antes de que cambie el minuto suma un punto; al cambiar, el contador vuelve a cero. Tu mejor minuto queda como récord (arriba a la derecha).<br>
   · Telaraña, con cualquier dedo o combinación de dedos: 1) toca la figura para activarla (palpita); 2) toca cualquier punto de la pantalla: sale una telaraña y queda colgando de ahí; 3) agarra la figura, jálala (más estiras, más fuerza) y suéltala: sale disparada como un píxel y rebota.<br>
   · Inclina el cel para llevar la bola por los números, como un laberinto, hasta un hoyo (los LEDs que palpitan). Después de cada acierto la figura vuelve activada, lista para el siguiente tiro.<br>
+  · Planea la ruta en el aire: <b>doble toque sobre la bola</b> = se queda quieta; el siguiente toque elige dónde anclar la telaraña; luego jala y suelta otra vez. Puedes encadenar tantos tiros como quieras.<br>
+  · La hora nunca es blanca (se confundiría con la espuma de los impactos) y la figura y la bola siempre contrastan con la hora y el fluido.<br>
   · Toques atrás del cel: 3 = hilo, 4 o más = pez.<br>
   En la pantalla de bloqueo la hora va abajo para que no la tapen las notificaciones.</div>
   <h3>Dificultad</h3><div class="row" id="o-holes"></div>
@@ -216,7 +218,7 @@ const SCOLORS = {auto:null, blanco:[255,255,255], naranja:[255,122,26], fluido:n
 const SCOL_SW = {auto:'linear-gradient(135deg,#fff 0 50%,#111 50% 100%)', blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'auto', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, holes:'ultimo', estetica:'fija', gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'auto', clock:0, c24:1, csize:70, ccolor:'auto', asens:100, tsens:100, holes:'ultimo', estetica:'fija', gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
@@ -940,8 +942,22 @@ function rasterize() {
     return [mx + mn - r0, mx + mn - g0, mx + mn - b0].map(v => Math.min(255, v * 1.1 + 20));
   };
   const toRGB = k => k === 'auto' ? contrast() : isHex(k) ? hexRgb(k) : SCOLORS[k] || (P.rainbow ? WHITE : P.mid);
-  const CC = toRGB(C.ccolor);
-  const SC = toRGB(C.scolor), edge = Math.max(lw, lh) * .6;
+  // la hora nunca blanca (se confunde con la espuma) y la figura en contraste con la hora y el fluido (misma regla que el fondo)
+  const hueOf = c => { const [r0, g0, b0] = c.map(v => v / 255), mx = Math.max(r0, g0, b0), mn = Math.min(r0, g0, b0), d = mx - mn;
+    if (d < 1e-4) return -1; let hh = mx === r0 ? ((g0 - b0) / d) % 6 : mx === g0 ? (b0 - r0) / d + 2 : (r0 - g0) / d + 4; hh *= 60; return hh < 0 ? hh + 360 : hh; };
+  const hsvRGB = (hh, sa, va) => { const c = va * sa, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m = va - c;
+    const [r0, g0, b0] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+    return [(r0 + m) * 255, (g0 + m) * 255, (b0 + m) * 255]; };
+  const pickHue = (...av) => { let best = 0, bd = -1; for (let hh = 0; hh < 360; hh += 15) { let m = 999;
+    for (const a of av) if (a >= 0) m = Math.min(m, Math.abs(((hh - a) % 360 + 540) % 360 - 180)); if (m > bd) { bd = m; best = hh; } } return best; };
+  const isLight = c => { const mx = Math.max(...c), mn = Math.min(...c); return mx > 170 && (mx - mn) < mx * .4; };
+  const fh = P.rainbow ? -1 : hueOf(P.mid), fh2 = C.mix > 0 && !P2.rainbow ? hueOf(P2.mid) : -1;
+  let CC = C.ccolor === 'auto' ? null : (isHex(C.ccolor) ? hexRgb(C.ccolor) : SCOLORS[C.ccolor]);
+  if (!CC || isLight(CC)) CC = hsvRGB(pickHue(fh, fh2), .85, 1);
+  const contrastSC = () => hsvRGB(pickHue(fh, fh2, hueOf(CC)), .9, .95);
+  let SC = C.scolor === 'auto' ? contrastSC() : toRGB(C.scolor);
+  if (isLight(SC)) SC = contrastSC();
+  const edge = Math.max(lw, lh) * .6;
   const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
   let avail = 0, occ = 0;
   for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {

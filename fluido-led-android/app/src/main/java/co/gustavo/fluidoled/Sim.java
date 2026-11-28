@@ -97,7 +97,8 @@ public final class Sim {
     byte[] drG; float[] drD; boolean drAny;
 
     // criatura: la primera figura se vuelve péndulo o pez con toques en la parte trasera
-    static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4, TELA = 5;
+    static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4, TELA = 5, PAUSA = 6;
+    boolean webFromBall; long lastBallTap = -10_000;      // telaraña lanzada desde la bola en el aire
     boolean armed; float armedT, ropeT;                  // telaraña: activado y animación del hilo al dispararse
     float shrink = 0, restT = 0;                       // shrink: 0 = tamaño normal, 1 = un solo píxel
     int creature = IDLE; float morph = 0;               // morph: 0 = figura original, 1 = pez
@@ -586,10 +587,15 @@ public final class Sim {
         Body b = creatureBody();
         if (b == null) return false;
         float x = toWX(sx), y = toWY(sy);
-        if (hits(b, x, y) && creature != BALA && creature != PEZ) { armed = true; armedT = 5; flash = 1; return true; }
+        if (creature == BALA && hypot(x - b.x, y - b.y) < 24) {            // doble toque sobre la bola: se queda quieta
+            if (tMs - lastBallTap < 450) { creature = PAUSA; b.vx = b.vy = 0; armed = true; armedT = 8; flash = 1; lastBallTap = -10_000; return true; }
+            lastBallTap = tMs; return true;
+        }
+        if (hits(b, x, y) && creature != BALA && creature != PEZ && creature != PAUSA) { armed = true; armedT = 5; flash = 1; webFromBall = false; return true; }
         if (armed && creature != BALA) {
             armed = false; flash = 1;
-            pivX = x; pivY = y; pLen = Math.max(BS * 1.2f, hypot(b.x - x, b.y - y));
+            webFromBall = creature == PAUSA;                   // desde la bola congelada en el aire: sigue siendo bola
+            pivX = x; pivY = y; pLen = Math.max(webFromBall ? 4 : BS * 1.2f, hypot(b.x - x, b.y - y));
             ropeT = 0; creature = TELA; morph = 0;
             return true;
         }
@@ -651,8 +657,9 @@ public final class Sim {
     }
     void creatureStep(Body b, float dt) {
         float sec = dt / 60f;
+        if (creature == PAUSA) { b.vx = b.vy = 0; return; }    // congelada esperando dónde anclar
         if (creature == TELA) {                                // cuelga de la telaraña con física real (cuerda que se tensa)
-            shrink = Math.max(0, shrink - sec / .6f);
+            if (!webFromBall) shrink = Math.max(0, shrink - sec / .6f);
             ropeT = Math.min(1, ropeT + sec / .15f);
             b.vx = (b.vx + gx * dt) * .996f; b.vy = (b.vy + gy * dt) * .996f;
             b.x += b.vx * dt; b.y += b.vy * dt;
@@ -810,7 +817,7 @@ public final class Sim {
     boolean hits(Body b, float x, float y) {
         float d = sdfBody(b, x, y);
         if (isContainer()) return Math.abs(d) < 14;
-        return d < 14 || hypot(x - b.x, y - b.y) < BS * scaleOf(b) + 14;
+        return d < 14 || hypot(x - b.x, y - b.y) < BS * scaleOf(b) + (shrink > .5f ? 24 : 14);
     }
     float toWX(float x) { return x / W * WW; }
     float toWY(float y) { return y / Hs * WH; }
@@ -868,7 +875,7 @@ public final class Sim {
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
         heartT = Math.max(0, heartT - el / 1000f);
-        if (armed) { armedT -= el / 1000f; if (armedT <= 0) armed = false; }
+        if (armed) { armedT -= el / 1000f; if (armedT <= 0) { armed = false; if (creature == PAUSA) creature = BALA; } }   // si no anclas, sigue cayendo
         if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
         rasterize();
     }
@@ -893,8 +900,34 @@ public final class Sim {
         float r = P.deep[0] + (P.mid[0] - P.deep[0]) * k, g = P.deep[1] + (P.mid[1] - P.deep[1]) * k, b = P.deep[2] + (P.mid[2] - P.deep[2]) * k;
         tmp[0] = r + (P.hi[0] - r) * f; tmp[1] = g + (P.hi[1] - g) * f; tmp[2] = b + (P.hi[2] - b) * f;
     }
-    /** Color de la figura y la bola que contrasta con el fluido y no se confunde con la hora. */
+    /** Tono (0-360) más alejado de los tonos dados (prueba cada 15°). */
+    static float pickHue(float... avoid) {
+        float best = 0, bestD = -1;
+        for (int h = 0; h < 360; h += 15) {
+            float m = 999;
+            for (float a : avoid) if (a >= 0) { float d = Math.abs(((h - a) % 360 + 540) % 360 - 180); m = Math.min(m, d); }
+            if (m > bestD) { bestD = m; best = h; }
+        }
+        return best;
+    }
+    float fluidHue() { Pal p = getPal(C.color); return p.rainbow ? -1 : Aesthetics.hueOf(p.mid); }
+    float fluidHue2() { if (C.mix <= 0) return -1; Pal p = getPal(C.color2); return p.rainbow ? -1 : Aesthetics.hueOf(p.mid); }
+    static boolean isLight(int[] c) {     // blanco o casi blanco: se confunde con la espuma
+        int mx = Math.max(c[0], Math.max(c[1], c[2])), mn = Math.min(c[0], Math.min(c[1], c[2]));
+        return mx > 170 && (mx - mn) < mx * .4f;
+    }
+    /** Color de la hora: el elegido, salvo que sea blanco/claro o "auto": entonces un tono saturado lejos del fluido. */
+    int[] clockColor() {
+        int[] c = "auto".equals(C.ccolor) ? null : toRGBplain(C.ccolor);
+        if (c != null && !isLight(c)) return c;
+        return hexRgb(Aesthetics.hsv(pickHue(fluidHue(), fluidHue2()), .85f, 1));
+    }
+    /** Color de la figura y la bola: contrasta con el fluido y con la hora, saturado y no claro. */
     int[] contrastColor() {
+        float hc = Aesthetics.hueOf(clockColor());
+        return hexRgb(Aesthetics.hsv(pickHue(fluidHue(), fluidHue2(), hc), .9f, .95f));
+    }
+    int[] contrastColorOld() {
         int[] base = getPal(C.color).rainbow ? rgb(255, 0, 128) : getPal(C.color).mid;
         float h = Aesthetics.hueOf(base);
         if (h < 0) h = 30;
@@ -970,7 +1003,8 @@ public final class Sim {
         float gm = hypot(gx, gy); if (gm == 0) gm = 1;
         float ux = -gx / gm, uy = -gy / gm;
         int off = (Math.abs(uy) > .38f ? (int) Math.signum(uy) * cols : 0) + (Math.abs(ux) > .38f ? (int) Math.signum(ux) : 0);
-        int[] CC = toRGB(C.ccolor, P), SC = toRGB(C.scolor, P), HI = P.rainbow ? WHITE : P.hi;
+        int[] CC = clockColor(), SC = toRGB(C.scolor, P), HI = P.rainbow ? WHITE : P.hi;
+        if (isLight(SC)) SC = contrastColor();            // la figura tampoco puede ser blanca o muy clara
         // color de los hoyos: el complementario del reloj, aclarado para que resalte sobre él
         int[] HC = rgb(Math.round((255 - CC[0]) * .6f + 102), Math.round((255 - CC[1]) * .6f + 102), Math.round((255 - CC[2]) * .6f + 102));
         int sat = Math.max(CC[0], Math.max(CC[1], CC[2])) - Math.min(CC[0], Math.min(CC[1], CC[2]));
