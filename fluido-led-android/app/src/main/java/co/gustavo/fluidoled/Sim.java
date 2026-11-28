@@ -89,7 +89,8 @@ public final class Sim {
     byte[] drG; float[] drD; boolean drAny;
 
     // criatura: la primera figura se vuelve péndulo o pez con toques en la parte trasera
-    static final int IDLE = 0, PENDULO = 1, PEZ = 2;
+    static final int IDLE = 0, PENDULO = 1, PEZ = 2, BALA = 3, VUELTA = 4;
+    float shrink = 0, restT = 0;                       // shrink: 0 = tamaño normal, 1 = un solo píxel
     int creature = IDLE; float morph = 0;               // morph: 0 = figura original, 1 = pez
     float pivX, pivY, pLen, pDirX, pDirY, pAmp, pTime, pHalf = 1f;
     float heading, wag;
@@ -159,7 +160,7 @@ public final class Sim {
         gridCols = (int) Math.ceil(WW / H) + 1; gridRows = (int) Math.ceil(WH / H) + 1;
         cellStart = new int[gridCols * gridRows + 1]; cellCount = new int[gridCols * gridRows];
         hgAdd = hgRem = 0; draining = false; fullLevel = 0;
-        creature = IDLE; morph = 0; nTaps = 0;
+        creature = IDLE; morph = 0; nTaps = 0; shrink = 0;
     }
 
     float shapeAreaK() {
@@ -216,9 +217,22 @@ public final class Sim {
     float sdfBody(Body b, float x, float y) {
         float dx = x - b.x, dy = y - b.y, c = (float) Math.cos(-b.a), s = (float) Math.sin(-b.a);
         float lx = dx * c - dy * s, ly = dx * s + dy * c;
+        if (shrink > 0 && b == creatureBody()) {                                          // encogida hasta ser un píxel
+            float k = scaleOf(b);
+            float ds = sdfLocal(lx / k, ly / k, BS) * k, dc = hypot(lx, ly) - BS * k;
+            return ds + (dc - ds) * Math.min(1, shrink * 1.4f);
+        }
         float d = sdfLocal(lx, ly, BS);
         if (morph > 0 && b == creatureBody()) d += (sdfFish(lx, ly, BS) - d) * morph;   // la figura se deforma en pez
         return d;
+    }
+    float pixelR() { return Math.max(WW / cols, WH / rows) * .55f; }
+    /** Escala de la figura: 1 normal, ~1 píxel al volar; al volver crece con un pequeño rebote. */
+    float scaleOf(Body b) {
+        if (b != creatureBody() || shrink <= 0) return 1f;
+        float kMin = Math.min(1f, pixelR() / BS), k = 1 - shrink * (1 - kMin);
+        if (creature == VUELTA) k *= 1 + .22f * (float) Math.sin(Math.PI * (1 - shrink)) * (1 - shrink);
+        return k;
     }
     Body creatureBody() { return bodies.length > 0 && !isContainer() ? bodies[0] : null; }
     boolean isCreature(Body b) { return creature != IDLE && b == creatureBody(); }
@@ -378,7 +392,7 @@ public final class Sim {
     }
 
     void bodyWalls(Body b) {
-        float R = BS * ("cuadro".equals(C.shape) ? 1.15f : 1f);
+        float R = BS * ("cuadro".equals(C.shape) ? 1.15f : 1f) * scaleOf(b);
         if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .4f; } else if (b.x > WW - R) { b.x = WW - R; b.vx = -Math.abs(b.vx) * .4f; }
         if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * .4f; } else if (b.y > WH - R) { b.y = WH - R; b.vy = -Math.abs(b.vy) * .4f; }
         if (hasStatic() && !isContainer()) {
@@ -563,8 +577,45 @@ public final class Sim {
         pAmp = Math.min(.8f, pAmp + .4f);
         creature = PENDULO;
     }
+    /** Al soltar el anillo jalado de la cuerda: sale disparado como de una cauchera. */
+    void launch(Body b) {
+        float rx = pivX + pDirX * pLen, ry = pivY + pDirY * pLen, dx = b.x - rx, dy = b.y - ry, st = hypot(dx, dy);
+        if (st < BS * .6f) return;                     // casi no lo estiraste: sigue de péndulo
+        float k = .14f, vx0 = -dx * k, vy0 = -dy * k, sp = hypot(vx0, vy0);
+        if (sp > 14) { vx0 *= 14 / sp; vy0 *= 14 / sp; }
+        b.vx = vx0; b.vy = vy0; b.w = (rnd.nextFloat() - .5f) * .2f;
+        creature = BALA; restT = 0;
+    }
     void creatureStep(Body b, float dt) {
         float sec = dt / 60f;
+        if (creature == BALA) {
+            shrink = Math.min(1, shrink + sec / .25f);
+            morph = Math.max(0, morph - sec / .3f);
+            b.vx = (b.vx + gx * dt) * .998f; b.vy = (b.vy + gy * dt) * .998f;
+            b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+            float r = BS * scaleOf(b);
+            if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * .75f; b.vy *= .92f; } else if (b.x > WW - r) { b.x = WW - r; b.vx = -Math.abs(b.vx) * .75f; b.vy *= .92f; }
+            if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy) * .75f; b.vx *= .92f; } else if (b.y > WH - r) { b.y = WH - r; b.vy = -Math.abs(b.vy) * .75f; b.vx *= .92f; }
+            if (hasStatic()) {                          // rebota en los números y en lo que dibujaste
+                float d = sdfStatic(b.x, b.y);
+                if (d < r) {
+                    float e = 1.5f, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
+                    float l = hypot(nx, ny); if (l == 0) l = 1; nx /= l; ny /= l;
+                    b.x += nx * (r - d); b.y += ny * (r - d);
+                    float vn = b.vx * nx + b.vy * ny;
+                    if (vn < 0) { b.vx -= 1.75f * vn * nx; b.vy -= 1.75f * vn * ny; b.vx *= .95f; b.vy *= .95f; }
+                }
+            }
+            if (hypot(b.vx, b.vy) < .3f) restT += sec; else restT = 0;
+            if (restT > .6f) { creature = VUELTA; b.vx = b.vy = 0; }     // se detuvo: vuelve a ser anillo
+            return;
+        }
+        if (creature == VUELTA) {
+            shrink = Math.max(0, shrink - sec / .9f);
+            b.vx = b.vy = 0; b.a *= .9f;
+            if (shrink == 0) creature = IDLE;
+            return;
+        }
         if (creature == PENDULO) {
             morph = Math.max(0, morph - sec / .8f);
             pTime += sec;
@@ -659,12 +710,18 @@ public final class Sim {
         if (isDynamic()) for (Body b : bodies) { b.vx += kx * .8f; b.vy += ky * .8f; }
     }
     float tx0, ty0; boolean touching; Body dragBody;
+    /** ¿El dedo está sobre la figura? Cuenta también el hueco del anillo (donde uno toca naturalmente). */
+    boolean hits(Body b, float x, float y) {
+        float d = sdfBody(b, x, y);
+        if (isContainer()) return Math.abs(d) < 14;
+        return d < 14 || hypot(x - b.x, y - b.y) < BS * scaleOf(b) + 14;
+    }
     float toWX(float x) { return x / W * WW; }
     float toWY(float y) { return y / Hs * WH; }
     public synchronized void touchDown(float sx, float sy) {
         float x = toWX(sx), y = toWY(sy);
         dragBody = null;
-        for (Body b : bodies) { float d = sdfBody(b, x, y); if (isContainer() ? Math.abs(d) < 14 : d < 14) { dragBody = b; break; } }
+        for (Body b : bodies) { if (hits(b, x, y)) { dragBody = b; break; } }
         if (dragBody != null) { dragBody.drag = true; dragBody.tx = x; dragBody.ty = y; touching = false; }
         else { touching = true; tx0 = x; ty0 = y; }
     }
@@ -675,11 +732,12 @@ public final class Sim {
         stir(x, y, (x - tx0) * .6f, (y - ty0) * .6f); tx0 = x; ty0 = y;
     }
     public synchronized boolean onFigure(float sx, float sy) {
-        Body b = creatureBody(); return b != null && sdfBody(b, toWX(sx), toWY(sy)) < 18;
+        Body b = creatureBody(); return b != null && hits(b, toWX(sx), toWY(sy));
     }
     public synchronized void touchUp() {
         touching = false;
-        if (dragBody != null) { dragBody.drag = false; if (!isDynamic()) dragBody.vx = dragBody.vy = 0; dragBody = null; }
+        if (dragBody != null && dragBody == creatureBody() && creature == PENDULO) { dragBody.drag = false; launch(dragBody); dragBody = null; return; }
+        if (dragBody != null) { dragBody.drag = false; if (!isDynamic() && !isCreature(dragBody)) dragBody.vx = dragBody.vy = 0; dragBody = null; }   // el píxel atrapado sale lanzado
     }
     void stir(float x, float y, float dx, float dy) {
         float r = 26, r2 = r * r;
