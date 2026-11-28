@@ -535,20 +535,20 @@ public final class Sim {
     }
 
     // ---------------- criatura ----------------
-    /** Un toque en la parte trasera. Ritmo de ~1 s: péndulo. Varios seguidos y rápidos: pez. */
+    /** Un toque (atrás o sobre la figura). Toques seguidos: al 3.º péndulo, desde el 4.º pez. */
+    int burst = 0; long burstStart, lastTapMs = -10_000; public float tapShow = 0;
     public synchronized void tap(long tMs) {
         flash = 1;
-        if (nTaps == taps.length) { System.arraycopy(taps, 1, taps, 0, taps.length - 1); nTaps--; }
-        taps[nTaps++] = tMs;
+        if (tMs - lastTapMs > 1300) { burst = 0; burstStart = tMs; }   // una pausa larga empieza una serie nueva
+        burst++; lastTapMs = tMs; tapShow = 1.6f;
         Body b = creatureBody();
         if (b == null) return;
-        int n = nTaps;
-        if (n >= 3 && taps[n - 1] - taps[n - 2] < 450 && taps[n - 2] - taps[n - 3] < 450) {
-            if (creature != PEZ) { creature = PEZ; heading = b.vx != 0 || b.vy != 0 ? (float) Math.atan2(b.vy, b.vx) : rnd.nextFloat() * 6.283f; b.a = heading; }
-            nTaps = 0;
-        } else if (n >= 2) {
-            long iv = taps[n - 1] - taps[n - 2];
-            if (iv >= 600 && iv <= 1600) startPendulum(b, iv / 1000f);
+        if (burst == 3) {
+            startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - burstStart) / 2000f)));   // el vaivén sigue tu ritmo
+        } else if (burst >= 4 && creature != PEZ) {
+            creature = PEZ;
+            heading = b.vx != 0 || b.vy != 0 ? (float) Math.atan2(b.vy, b.vx) : rnd.nextFloat() * 6.283f;
+            b.a = heading;
         }
     }
     void startPendulum(Body b, float halfT) {
@@ -708,6 +708,7 @@ public final class Sim {
         if (steps == 3) acc = 0;
         if (touching) stir(tx0, ty0, 0, 0);
         flash *= .85f;
+        tapShow = Math.max(0, tapShow - el / 1000f);
         rasterize();
     }
 
@@ -807,6 +808,12 @@ public final class Sim {
                 float wx = (x + .5f) * lw, wy = (y + .5f) * lh, sx = cb.x - pivX, sy = cb.y - pivY, l2 = sx * sx + sy * sy;
                 float t = l2 > 0 ? Math.max(0, Math.min(1, ((wx - pivX) * sx + (wy - pivY) * sy) / l2)) : 0;
                 if (hypot(wx - pivX - sx * t, wy - pivY - sy * t) < Math.max(lw, lh) * .5f) { r = SC[0]; g = SC[1]; bl = SC[2]; b = .5f; }
+            }
+            if (tapShow > 0 && burst > 0 && y == rows - 3) {                            // contador de toques: un punto por toque
+                int k = Math.min(burst, 8), x0 = cols / 2 - (k - 1);
+                if (x >= x0 && x <= x0 + 2 * (k - 1) && (x - x0) % 2 == 0) {
+                    int[] K = burst >= 4 ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
+                }
             }
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
             if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }
