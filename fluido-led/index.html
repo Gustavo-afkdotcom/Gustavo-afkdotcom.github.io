@@ -490,7 +490,7 @@ function spawn(width) {
     const x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (Math.random() - .5) * width)), y = up ? WH - PR - 1 - Math.random() * 4 : PR + 1 + Math.random() * 4;
     if (CK.on && sdfClock(x, y) < PR * 2) continue;
     if (bodies.length && (isContainer() ? sdfShapes(x, y) > -PR : sdfShapes(x, y) < PR * 2)) continue;
-    px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .3; vy[N] = up ? -.6 : .6;
+    px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .8; vy[N] = up ? -.6 : .6;
     T[N] = C.mix > 0 && Math.random() < C.mix / 100 ? 1 : 0; N++; return true;
   }
   return false;
@@ -516,7 +516,7 @@ function hourglassTick() {
   // agregar desde arriba: hilo constante + corrección
   hgAdd += base + Math.max(0, diff) * .02;
   let add = Math.min(25, Math.floor(hgAdd)); hgAdd -= add; if (hgAdd > 30) hgAdd = 30;
-  const width = diff > 120 ? Math.min(WW, 8 + diff * .4) : 8;
+  const width = WW;   // lluvia: los granos aparecen en cualquier punto del borde, no en un solo chorro
   while (add-- > 0) spawn(width);
   // quitar: lo mismo que entra + corrección
   hgRem += base + Math.max(0, N - tgt) * .02;
