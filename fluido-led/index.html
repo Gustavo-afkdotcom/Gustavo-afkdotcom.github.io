@@ -34,6 +34,20 @@
   .btn.main{background:#ff7a1a;border-color:#ff7a1a;color:#111;font-weight:600}
   .note{font-size:12px;color:#7f8a94;margin-top:6px}
   .dim{opacity:.4}
+  .sw.pick{position:relative;overflow:hidden;background:conic-gradient(#f33,#ff3,#3f3,#3ff,#33f,#f3f,#f33)}
+  .sw.pick input{position:absolute;inset:-8px;width:60px;height:60px;opacity:0;cursor:pointer}
+  .themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .th{position:relative;text-align:left;border:1px solid #333a42;background:#14171c;color:#e8ecef;border-radius:14px;padding:10px 12px 10px;cursor:pointer;min-height:74px}
+  .th.on{border-color:#ff7a1a;box-shadow:0 0 0 1px #ff7a1a}
+  .th b{display:block;font-size:14px;margin-bottom:2px}
+  .th small{display:block;font-size:11.5px;color:#8a949e;line-height:1.3}
+  .th .dots{display:flex;gap:4px;margin-bottom:7px}
+  .th .dots i{width:16px;height:16px;border-radius:50%;display:block;box-shadow:0 0 8px currentColor}
+  .th .del{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:0;background:#262b31;color:#bbb;font-size:15px;cursor:pointer}
+  #tools{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);display:none;gap:6px;flex-wrap:wrap;justify-content:center;
+         background:rgba(14,16,20,.9);border:1px solid #2a3038;border-radius:18px;padding:8px;max-width:94vw;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  #tools.show{display:flex}
+  #tools .chip{min-height:40px;padding:8px 12px}
   #toast{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);background:#ff7a1a;color:#111;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:86vw;word-break:break-all}
   #toast.show{opacity:1}
 </style>
@@ -43,8 +57,24 @@
 <button id="gear" aria-label="Ajustes">⚙</button>
 <div id="hint">Inclina el cel · arrastra las figuras · mantén presionado o usa ⚙ para ajustes</div>
 <div id="toast"></div>
+<div id="tools">
+  <button class="chip on" id="d-pen">Pincel</button><button class="chip" id="d-erase">Borrador</button>
+  <button class="chip" id="d-size">Grosor 1</button><button class="chip" id="d-undo">Deshacer</button>
+  <button class="chip" id="d-clear">Borrar todo</button><button class="chip on" id="d-done">Listo</button>
+</div>
 <div id="panel" aria-label="Ajustes">
   <div class="grab"></div>
+  <h3>Temas</h3>
+  <div class="themes" id="themes"></div>
+  <h3>Mis temas</h3>
+  <div class="themes" id="mythemes"></div>
+  <div class="row" style="margin-top:8px"><button class="chip" id="b-savetheme">Guardar la configuración actual</button></div>
+
+  <h2>Dibujar</h2>
+  <div class="row"><button class="chip" id="b-draw">Dibujar obstáculos</button><button class="chip" id="b-clear2">Borrar dibujo</button></div>
+  <div class="note">Lo que dibujas queda como pared sólida: el fluido choca con ella. Se guarda en este celular.</div>
+
+  <h2>Fluido y color</h2>
   <h3>Fluido</h3><div class="row" id="o-fluid"></div>
   <h3>Color</h3><div class="row" id="o-color"></div>
 
@@ -89,7 +119,7 @@
     <div class="note">La cantidad de arena marca la hora del día y reemplaza el control de cantidad. Al elegirlo se activan la arena y el reloj; puedes cambiarlos después.</div>
   </div>
 
-  <h3>Color de figuras y reloj</h3><div class="row" id="o-scolor"></div>
+  <h3>Color de figuras, reloj y dibujos</h3><div class="row" id="o-scolor"></div>
 
   <h2>Sonido</h2>
   <div class="row"><button class="chip" id="t-audio">Reaccionar al sonido (micrófono)</button></div>
@@ -134,6 +164,16 @@ const LEDS = {redondo:'Redondo', cuadrado:'Cuadrado', pixel:'Píxel'};
 const SHAPES = {ninguna:'Ninguna', circulo:'Círculo', cuadro:'Cuadrado', corazon:'Corazón', estrella:'Estrella', triangulo:'Triángulo', anillo:'Anillo'};
 const MODES = {flota:'Flota', hunde:'Se hunde', fijo:'Obstáculo fijo', recipiente:'Recipiente (fluido adentro)'};
 const HGM = {off:'Apagado', llenar:'Se llena (lleno a las 12 am)', vaciar:'Se vacía (vacío a las 12 am)'};
+const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+const hexRgb = v => [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16)];
+const palCache = {};
+function getPal(k) {
+  if (PALS[k]) return PALS[k];
+  if (palCache[k]) return palCache[k];
+  const c = isHex(k) ? hexRgb(k) : [0, 190, 255], mx = (a, t, f) => a.map((v, i) => Math.round(v + (t[i] - v) * f));
+  return palCache[k] = {deep: c.map(v => v * .32), mid: c, hi: mx(c, [255, 255, 255], .72), off: c.map(v => Math.round(v * .09 + 10))};
+}
+const colorCss = k => SWATCH[k] && !SWATCH[k].startsWith('conic') ? SWATCH[k] : isHex(k) ? k : k === 'arcoiris' ? '#f3f' : '#aaa';
 const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
@@ -146,9 +186,9 @@ const Q = new URLSearchParams(location.search);
 for (const k in DEF) if (Q.has(k)) C[k] = typeof DEF[k] === 'number' ? +Q.get(k) : Q.get(k);
 if (Q.has('p')) C.color = Q.get('p');
 for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
-if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color]) C.color = DEF.color; if (!PALS[C.color2]) C.color2 = DEF.color2;
+if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color] && !isHex(C.color)) C.color = DEF.color; if (!PALS[C.color2] && !isHex(C.color2)) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
-if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS)) C.scolor = DEF.scolor;
+if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
 function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(Object.assign({}, C, {fast:0}))); } catch (e) {} }
 
@@ -201,6 +241,73 @@ function sdfBody(b, x, y) {
   return sdfLocal(dx * c - dy * s, dx * s + dy * c, BS);
 }
 function sdfShapes(x, y) { let d = 1e9; for (const b of bodies) { const v = sdfBody(b, x, y); if (v < d) d = v; } return d; }
+// ---- dibujo del usuario (una celda por LED) ----
+const DR = {g: null, c: 0, r: 0, d: null, dirty: false, any: false, undo: []};
+function drawLoad() {
+  try {
+    const sv = store && JSON.parse(store.getItem('fluidoLedDraw') || 'null');
+    if (sv && sv.c && sv.r && typeof sv.d === 'string') {
+      const g = new Uint8Array(sv.c * sv.r); let i = 0, v = 0;
+      for (const run of sv.d.split(',')) { const n = +run || 0; g.fill(v, i, i + n); i += n; v ^= 1; }
+      return {g, c: sv.c, r: sv.r};
+    }
+  } catch (e) {}
+  return null;
+}
+function drawSave() {
+  try {
+    if (!store) return;
+    if (!DR.any) { store.removeItem('fluidoLedDraw'); return; }
+    const runs = []; let v = 0, n = 0;
+    for (let i = 0; i < DR.g.length; i++) { if (DR.g[i] === v) n++; else { runs.push(n); v ^= 1; n = 1; } }
+    runs.push(n);
+    store.setItem('fluidoLedDraw', JSON.stringify({c: DR.c, r: DR.r, d: runs.join(',')}));
+  } catch (e) {}
+}
+function drawFit() {   // ajustar el dibujo guardado a la grilla actual
+  const src = DR.g && DR.c ? {g: DR.g, c: DR.c, r: DR.r} : drawLoad();
+  const g = new Uint8Array(cols * rows);
+  if (src) for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++)
+    g[y * cols + x] = src.g[Math.min(src.r - 1, Math.floor((y + .5) * src.r / rows)) * src.c + Math.min(src.c - 1, Math.floor((x + .5) * src.c / cols))];
+  DR.g = g; DR.c = cols; DR.r = rows; DR.d = new Float32Array(cols * rows); DR.dirty = true; drawSDF();
+}
+function drawSDF() {
+  DR.dirty = false; DR.any = false;
+  const g = DR.g, n = cols * rows, lw = WW / cols, lh = WH / rows, dg = Math.hypot(lw, lh), BIG = 1e6;
+  for (let i = 0; i < n; i++) if (g[i]) { DR.any = true; break; }
+  if (!DR.any) return;
+  const dist = (want) => {   // distancia de cada celda a la celda más cercana con valor `want` (chaflán 2 pasadas)
+    const d = new Float32Array(n);
+    for (let i = 0; i < n; i++) d[i] = g[i] === want ? 0 : BIG;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const i = y * cols + x; let v = d[i];
+      if (x > 0) v = Math.min(v, d[i - 1] + lw);
+      if (y > 0) { v = Math.min(v, d[i - cols] + lh); if (x > 0) v = Math.min(v, d[i - cols - 1] + dg); if (x < cols - 1) v = Math.min(v, d[i - cols + 1] + dg); }
+      d[i] = v;
+    }
+    for (let y = rows - 1; y >= 0; y--) for (let x = cols - 1; x >= 0; x--) {
+      const i = y * cols + x; let v = d[i];
+      if (x < cols - 1) v = Math.min(v, d[i + 1] + lw);
+      if (y < rows - 1) { v = Math.min(v, d[i + cols] + lh); if (x < cols - 1) v = Math.min(v, d[i + cols + 1] + dg); if (x > 0) v = Math.min(v, d[i + cols - 1] + dg); }
+      d[i] = v;
+    }
+    return d;
+  };
+  const dOut = dist(1), dIn = dist(0), half = Math.min(lw, lh) * .5;
+  for (let i = 0; i < n; i++) DR.d[i] = g[i] ? -(Math.min(dIn[i], 60) - half) : Math.min(dOut[i], 60) - half;
+}
+function sdfDraw(x, y) {
+  if (!DR.any) return 99;
+  const fx = x / (WW / cols) - .5, fy = y / (WH / rows) - .5;
+  let i = Math.floor(fx), j = Math.floor(fy);
+  if (i < 0) i = 0; else if (i > cols - 2) i = cols - 2;
+  if (j < 0) j = 0; else if (j > rows - 2) j = rows - 2;
+  const tx = Math.min(1, Math.max(0, fx - i)), ty = Math.min(1, Math.max(0, fy - j)), d = DR.d, o = j * cols + i;
+  return (d[o] * (1 - tx) + d[o + 1] * tx) * (1 - ty) + (d[o + cols] * (1 - tx) + d[o + cols + 1] * tx) * ty;
+}
+const hasStatic = () => CK.on || DR.any;
+function sdfStatic(x, y) { const a = CK.on ? sdfClock(x, y) : 99, b = DR.any ? sdfDraw(x, y) : 99; return a < b ? a : b; }
+
 const SHAPE_AREA = {circulo:Math.PI, cuadro:2.96, anillo:2.14, corazon:2.4, estrella:1.15, triangulo:1.25};
 const hasShapes = () => C.shape !== 'ninguna';
 const isContainer = () => hasShapes() && C.mode === 'recipiente';
@@ -276,6 +383,7 @@ function initSim() {
   F = FLUIDS[C.fluid];
   WW = C.hg !== 'off' ? 165 : 300;   // reloj de arena: granos más grandes para llenar la pantalla
   WH = WW * H / W;
+  if (DR.g && DR.c === cols) drawSDF();
   buildClock(true);
   const nb = hasShapes() ? C.nshapes : 0;
   BS = C.size / 100 * WW * .5 * (nb > 1 ? (C.mode === 'recipiente' ? .58 : .72) : 1);
@@ -301,7 +409,7 @@ function initSim() {
     if (y < 2 || y > WH - 2) break;
     for (let x = 4 + (r % 2) * SPACING / 2; x < WW - 3 && n < want; x += SPACING) {
       if (nb) { const d = sdfShapes(x, y); if (isContainer() ? d > -PR * 2 : d < PR * 2) continue; }
-      if (CK.on && sdfClock(x, y) < PR * 2) continue;
+      if (hasStatic() && sdfStatic(x, y) < PR * 2) continue;
       px[n] = x + (Math.random() - .5) * .5; py[n] = y; n++;
     }
   }
@@ -332,10 +440,10 @@ function bodyWalls(b) {
   const R = BS * (C.shape === 'cuadro' ? 1.15 : 1.0);
   if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .4; } else if (b.x > WW - R) { b.x = WW - R; b.vx = -Math.abs(b.vx) * .4; }
   if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * .4; } else if (b.y > WH - R) { b.y = WH - R; b.vy = -Math.abs(b.vy) * .4; }
-  if (CK.on && !isContainer()) {
-    const d = sdfClock(b.x, b.y);
+  if (hasStatic() && !isContainer()) {
+    const d = sdfStatic(b.x, b.y);
     if (d < R * .9) {
-      const e = 2; let nx = sdfClock(b.x + e, b.y) - sdfClock(b.x - e, b.y), ny = sdfClock(b.x, b.y + e) - sdfClock(b.x, b.y - e);
+      const e = 2; let nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
       const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
       const pen = Math.min(4, R * .9 - d); b.x += nx * pen; b.y += ny * pen;
       const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 1.4 * vn * nx; b.vy -= 1.4 * vn * ny; }
@@ -455,12 +563,12 @@ function step(dt) {
       b.w += b.da * .5; if (b.w > .15) b.w = .15; else if (b.w < -.15) b.w = -.15;
     }
   }
-  // colisiones con el reloj
-  if (CK.on) {
+  // colisiones con el reloj y los dibujos
+  if (hasStatic()) {
     for (let i = 0; i < N; i++) {
-      const d = sdfClock(px[i], py[i]); if (d >= PR) continue;
+      const d = sdfStatic(px[i], py[i]); if (d >= PR) continue;
       const e = 1.5;
-      const nx = sdfClock(px[i] + e, py[i]) - sdfClock(px[i] - e, py[i]), ny = sdfClock(px[i], py[i] + e) - sdfClock(px[i], py[i] - e);
+      const nx = sdfStatic(px[i] + e, py[i]) - sdfStatic(px[i] - e, py[i]), ny = sdfStatic(px[i], py[i] + e) - sdfStatic(px[i], py[i] - e);
       const nl = Math.hypot(nx, ny) || 1, p = Math.min(10, PR - d);
       px[i] += nx / nl * p; py[i] += ny / nl * p;
     }
@@ -488,7 +596,7 @@ function spawn(width) {
   for (let tries = 0; tries < 6; tries++) {
     const up = F.g < 0;   // humo: sube, así que entra por abajo
     const x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (Math.random() - .5) * width)), y = up ? WH - PR - 1 - Math.random() * 4 : PR + 1 + Math.random() * 4;
-    if (CK.on && sdfClock(x, y) < PR * 2) continue;
+    if (hasStatic() && sdfStatic(x, y) < PR * 2) continue;
     if (bodies.length && (isContainer() ? sdfShapes(x, y) > -PR : sdfShapes(x, y) < PR * 2)) continue;
     px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .8; vy[N] = up ? -.6 : .6;
     T[N] = C.mix > 0 && Math.random() < C.mix / 100 ? 1 : 0; N++; return true;
@@ -596,7 +704,42 @@ function stir(x, y, dx, dy) {
       vx[i] += (ax / d) * f * 1.2 + dx * f * .25; vy[i] += (ay / d) * f * 1.2 + dy * f * .25; }
   }
 }
+let drawing = false, dTool = 'pen', dSize = 0, dLast = null;
+const tools = document.getElementById('tools');
+function ledAt(cx, cy) { return [Math.floor(cx * DPR / cw), Math.floor(cy * DPR / ch)]; }
+function paint(lx, ly) {
+  const r = dSize, v = dTool === 'pen' ? 1 : 0;
+  for (let y = ly - r; y <= ly + r; y++) for (let x = lx - r; x <= lx + r; x++) {
+    if (x < 0 || y < 0 || x >= cols || y >= rows || (x - lx) ** 2 + (y - ly) ** 2 > r * r + r) continue;
+    DR.g[y * cols + x] = v;
+  }
+  DR.dirty = true;
+}
+function paintLine(a, b) {   // línea 4-conectada: sin huecos diagonales por donde se cuele el fluido
+  let x = a[0], y = a[1]; const tx = b[0], ty = b[1], sx = Math.sign(tx - x), sy = Math.sign(ty - y);
+  const dx = Math.abs(tx - x), dy = Math.abs(ty - y); let ex = 0, ey = 0;
+  paint(x, y);
+  for (let k = 0; k < dx + dy; k++) {
+    if ((ex + 1) * dy <= (ey + 1) * dx && ex < dx) { x += sx; ex++; } else { y += sy; ey++; }
+    paint(x, y);
+  }
+}
+function setDrawMode(on) {
+  drawing = on; tools.classList.toggle('show', on); gear.classList.toggle('hide', on || !C.gear);
+  if (on) { closePanel(); hideHint(); toast('Dibuja con el dedo · lo que pintas es sólido'); } else drawSave();
+  refreshTools();
+}
+function refreshTools() {
+  $('d-pen').classList.toggle('on', dTool === 'pen'); $('d-erase').classList.toggle('on', dTool === 'erase');
+  $('d-size').textContent = 'Grosor ' + (dSize + 1);
+}
+function clearDrawing() { if (DR.g) { DR.undo.push(DR.g.slice()); DR.g.fill(0); DR.dirty = true; drawSDF(); drawSave(); } }
 cv.addEventListener('pointerdown', e => {
+  if (drawing) {
+    if (DR.undo.length > 25) DR.undo.shift();
+    DR.undo.push(DR.g.slice());
+    dLast = ledAt(e.clientX, e.clientY); paint(dLast[0], dLast[1]); return;
+  }
   askPermission(); hideHint();
   if (AU.ctx && AU.ctx.state === 'suspended') AU.ctx.resume();
   const [x, y] = toWorld(e.clientX, e.clientY);
@@ -611,6 +754,7 @@ cv.addEventListener('pointerdown', e => {
   else touch = {x, y};
 });
 cv.addEventListener('pointermove', e => {
+  if (drawing) { if (dLast) { const p = ledAt(e.clientX, e.clientY); paintLine(dLast, p); dLast = p; } return; }
   if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 12) clearTimeout(pressTimer);
   const [x, y] = toWorld(e.clientX, e.clientY);
   if (dragBody) { dragBody.tx = x; dragBody.ty = y; return; }
@@ -619,6 +763,7 @@ cv.addEventListener('pointermove', e => {
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => {
   clearTimeout(pressTimer); touch = null; downAt = null;
+  if (drawing && dLast) { dLast = null; drawSave(); }
   if (dragBody) { dragBody.drag = false; if (!isDynamic()) dragBody.vx = dragBody.vy = 0; dragBody = null; }
 }));
 
@@ -634,6 +779,8 @@ function resize() {
   small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows);
   const n = cols * rows;
   dens = new Float32Array(n); dens2 = new Float32Array(n); spd = new Float32Array(n); shp = new Float32Array(n);
+  WW = C.hg !== 'off' ? 165 : 300; WH = WW * H / W;
+  drawFit();
   initSim(); drawStatic();
 }
 
@@ -649,7 +796,7 @@ function ledPath(g) {
   else { const gap = Math.max(1, Math.min(cw, ch) * .06); g.rect(gap / 2, gap / 2, cw - gap, ch - gap); }
 }
 function drawStatic() {
-  const P = PALS[C.color];
+  const P = getPal(C.color);
   octx.fillStyle = '#000'; octx.fillRect(0, 0, W, H);
   mctx.clearRect(0, 0, W, H); shctx.clearRect(0, 0, W, H);
   const on = sprite(g => { g.fillStyle = '#fff'; ledPath(g); g.fill(); });
@@ -708,17 +855,17 @@ function rasterize() {
   let mx = 0; for (let id = 0; id < n; id++) if (dens[id] > mx) mx = dens[id];
   let s = 0, c = 0; for (let id = 0; id < n; id++) if (dens[id] > mx * .5) { s += dens[id]; c++; }
   const lvl = c ? s / c : 1; fullLevel = fullLevel ? fullLevel + (lvl - fullLevel) * .05 : lvl;
-  const hasB = bodies.length > 0, hasC = CK.on, cont = isContainer();
+  const hasB = bodies.length > 0, hasC = CK.on || DR.any, cont = isContainer();
   if (hasB || hasC) for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
     const wx = (x + .5) * lw, wy = (y + .5) * lh;
     let v = hasB ? sdfShapes(wx, wy) : 1e9;
-    if (hasC && sdfClock(wx, wy) < 0) v = -1e6;     // LED del reloj
+    if ((CK.on && sdfClock(wx, wy) < 0) || (DR.any && DR.g[id])) v = -1e6;     // LED del reloj o del dibujo
     shp[id] = v;
   }
-  const P = PALS[C.color], P2 = PALS[C.color2], d = img.data, fl = fullLevel || 1, foamK = F.foam;
+  const P = getPal(C.color), P2 = getPal(C.color2), d = img.data, fl = fullLevel || 1, foamK = F.foam;
   const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm;
   const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
-  const SC = SCOLORS[C.scolor] || (P.rainbow ? WHITE : P.mid), edge = Math.max(lw, lh) * .6;
+  const SC = isHex(C.scolor) ? hexRgb(C.scolor) : SCOLORS[C.scolor] || (P.rainbow ? WHITE : P.mid), edge = Math.max(lw, lh) * .6;
   const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
   let avail = 0, occ = 0;
   for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
@@ -773,6 +920,7 @@ function frame(now) {
   if (CK.on && now - clockCheck > 1000) { clockCheck = now; buildClock(false); }
   const gs = C.grav / 100;
   gx += (sgx * gs - gx) * .35; gy += (sgy * gs - gy) * .35;
+  if (DR.dirty) drawSDF();
   audioTick(now);
   hourglassTick();
   let steps = 0;
@@ -820,6 +968,12 @@ function swatches(id, map, key, onChange) {
     b.addEventListener('click', () => { C[key] = k; save(); onChange(k); buildPanel(); });
     el.appendChild(b);
   }
+  // color libre
+  const pk = document.createElement('label'); pk.className = 'sw pick' + (isHex(C[key]) ? ' on' : ''); pk.title = 'Elegir otro color';
+  if (isHex(C[key])) pk.style.background = C[key];
+  const inp = document.createElement('input'); inp.type = 'color'; inp.value = isHex(C[key]) ? C[key] : '#ff7a1a';
+  inp.addEventListener('change', () => { C[key] = inp.value.toLowerCase(); save(); onChange(C[key]); buildPanel(); });
+  pk.appendChild(inp); el.appendChild(pk);
 }
 function slider(key, fmt, onCommit) {
   const s = $('s-' + key), v = $('v-' + key);
@@ -831,7 +985,78 @@ function toggle(id, key, onChange) {
   const b = $(id); b.classList.toggle('on', !!C[key]);
   b.onclick = () => { C[key] = C[key] ? 0 : 1; save(); onChange(); buildPanel(); };
 }
+const LOOK_KEYS = ['fluid','color','mix','color2','led','off','glow','cols','rows','fill','grav','shape','nshapes','mode','size','scolor','clock','c24','csize','hg','flow'];
+const THEMES = [
+  {name:'Tu favorito', desc:'Humo blanco y arena, anillo rojo, reloj grande que se llena',
+   cfg:{fluid:'gas', color:'blanco', mix:70, color2:'arena', off:0, glow:0, cols:64, rows:140, fill:80, grav:20, shape:'anillo', mode:'fijo', size:19, scolor:'rojo', clock:1, csize:100, hg:'llenar', flow:20}},
+  {name:'Teal y naranja', desc:'Complementarios de cine: agua turquesa, aceite naranja',
+   cfg:{fluid:'agua', color:'#00b5b8', mix:35, color2:'#ff8a2a', scolor:'#fff4e6', clock:1, csize:80, glow:40}},
+  {name:'Lluvia de neón', desc:'Cian eléctrico y rosa sobre noche azul, reloj blanco',
+   cfg:{fluid:'agua', color:'#00e5ff', mix:30, color2:'#ff2bd6', scolor:'#f6f7ff', clock:1, csize:75, led:'redondo', glow:55, cols:40}},
+  {name:'Synthwave', desc:'Menta y rosa, reloj amarillo; slime que se pega',
+   cfg:{fluid:'slime', color:'#00f5d4', mix:40, color2:'#f15bb5', scolor:'#fee440', clock:1, csize:90, led:'cuadrado', glow:50}},
+  {name:'Holograma', desc:'Violeta y aguamarina con figuras rosa que flotan',
+   cfg:{fluid:'agua', color:'#694cff', mix:35, color2:'#00f0c8', scolor:'#ff6bd6', shape:'circulo', nshapes:3, mode:'flota', size:26, glow:45}},
+  {name:'Valla cyberpunk', desc:'Púrpura y verde ácido, reloj amarillo en píxel',
+   cfg:{fluid:'agua', color:'#9a00ff', mix:30, color2:'#4dff00', scolor:'#ffec00', clock:1, csize:95, led:'pixel', cols:48, glow:35}},
+  {name:'Callejón eléctrico', desc:'Azul, lima y coral; estrellas fijas como obstáculo',
+   cfg:{fluid:'miel', color:'#00b8d9', mix:30, color2:'#b6ff00', scolor:'#ff4f8b', shape:'estrella', nshapes:2, mode:'fijo', size:30, glow:40}},
+  {name:'Reloj de arena dorado', desc:'Arena cálida que llueve sobre números blancos',
+   cfg:{fluid:'arena', color:'#e6af55', scolor:'#ffffff', clock:1, csize:90, hg:'llenar', flow:14, cols:44, glow:30}},
+  {name:'Mercurio', desc:'Monocromo plata, sin resplandor, LEDs cuadrados',
+   cfg:{fluid:'mercurio', color:'plata', scolor:'#ffffff', clock:1, csize:70, led:'cuadrado', glow:0, off:1, cols:40}},
+  {name:'Lava y obsidiana', desc:'Miel lava con burbujas amarillas que suben',
+   cfg:{fluid:'miel', color:'lava', mix:20, color2:'#ffdf6b', scolor:'#ffdf6b', led:'pixel', cols:36, glow:60}},
+];
+let myThemes = []; try { myThemes = JSON.parse((store && store.getItem('fluidoLedThemes')) || '[]') || []; } catch (e) { myThemes = []; }
+function saveMyThemes() { try { store && store.setItem('fluidoLedThemes', JSON.stringify(myThemes)); } catch (e) {} }
+function themeMatches(cfg) { const t = Object.assign({}, DEF, cfg); return LOOK_KEYS.every(k => String(t[k]) === String(C[k])); }
+function applyTheme(cfg) {
+  for (const k of LOOK_KEYS) C[k] = DEF[k];
+  Object.assign(C, cfg); save(); resize(); buildPanel();
+}
+function themeCard(t, del) {
+  const b = document.createElement('div'); b.className = 'th' + (themeMatches(t.cfg) ? ' on' : ''); b.setAttribute('role', 'button'); b.tabIndex = 0;
+  const cfg = Object.assign({}, DEF, t.cfg);
+  const dots = document.createElement('span'); dots.className = 'dots';
+  const list = [cfg.color]; if (cfg.mix > 0) list.push(cfg.color2);
+  if (cfg.clock || cfg.shape !== 'ninguna') list.push(isHex(cfg.scolor) ? cfg.scolor : SCOL_SW[cfg.scolor] && !SCOL_SW[cfg.scolor].startsWith('linear') ? SCOL_SW[cfg.scolor] : '#fff');
+  for (const c of list) { const i = document.createElement('i'); const css = colorCss(c); i.style.background = css; i.style.color = css; dots.appendChild(i); }
+  const nm = document.createElement('b'); nm.textContent = t.name;
+  const ds = document.createElement('small'); ds.textContent = t.desc || '';
+  b.append(dots, nm, ds);
+  b.addEventListener('click', () => { applyTheme(t.cfg); toast(t.name); });
+  if (del) {
+    const x = document.createElement('button'); x.className = 'del'; x.textContent = '×'; x.setAttribute('aria-label', 'Eliminar tema');
+    x.addEventListener('click', ev => { ev.stopPropagation(); del(); });
+    b.appendChild(x);
+  }
+  return b;
+}
+function buildThemes() {
+  const el = $('themes'); el.innerHTML = '';
+  for (const t of THEMES) el.appendChild(themeCard(t));
+  const my = $('mythemes'); my.innerHTML = '';
+  if (!myThemes.length) { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Aún no has guardado temas.'; my.appendChild(n); }
+  myThemes.forEach((t, i) => my.appendChild(themeCard(t, () => { myThemes.splice(i, 1); saveMyThemes(); buildPanel(); })));
+}
+$('b-savetheme').addEventListener('click', () => {
+  const cfg = {}; for (const k of LOOK_KEYS) if (C[k] !== DEF[k]) cfg[k] = C[k];
+  const name = 'Mi tema ' + (myThemes.length + 1);
+  myThemes.push({name, desc: FLUIDS[C.fluid].name + (C.mix ? ' + segundo fluido' : '') + (C.clock ? ' · reloj' : '') + (C.hg !== 'off' ? ' · arena del día' : ''), cfg});
+  saveMyThemes(); buildPanel(); toast('Guardado como ' + name);
+});
+$('b-draw').addEventListener('click', () => setDrawMode(true));
+$('b-clear2').addEventListener('click', () => { clearDrawing(); toast('Dibujo borrado'); });
+$('d-pen').addEventListener('click', () => { dTool = 'pen'; refreshTools(); });
+$('d-erase').addEventListener('click', () => { dTool = 'erase'; refreshTools(); });
+$('d-size').addEventListener('click', () => { dSize = (dSize + 1) % 3; refreshTools(); });
+$('d-undo').addEventListener('click', () => { const u = DR.undo.pop(); if (u && u.length === DR.g.length) { DR.g = u; DR.dirty = true; drawSDF(); drawSave(); } });
+$('d-clear').addEventListener('click', clearDrawing);
+$('d-done').addEventListener('click', () => setDrawMode(false));
+
 function buildPanel() {
+  buildThemes();
   chips('o-fluid', FLUIDS, 'fluid', k => { C.color = FLUIDS[k].color; if (C.color2 === C.color) C.color2 = C.color === 'ambar' ? 'cian' : 'ambar'; save(); initSim(); drawStatic(); });
   swatches('o-color', SWATCH, 'color', () => drawStatic());
   swatches('o-color2', SWATCH, 'color2', () => {});
