@@ -486,23 +486,24 @@ function removeAt(i) {
 function spawn(width) {
   if (N >= CAP) return false;
   for (let tries = 0; tries < 6; tries++) {
-    const x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (Math.random() - .5) * width)), y = PR + 1 + Math.random() * 4;
+    const up = F.g < 0;   // humo: sube, así que entra por abajo
+    const x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (Math.random() - .5) * width)), y = up ? WH - PR - 1 - Math.random() * 4 : PR + 1 + Math.random() * 4;
     if (CK.on && sdfClock(x, y) < PR * 2) continue;
     if (bodies.length && (isContainer() ? sdfShapes(x, y) > -PR : sdfShapes(x, y) < PR * 2)) continue;
-    px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .3; vy[N] = .6;
+    px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .3; vy[N] = up ? -.6 : .6;
     T[N] = C.mix > 0 && Math.random() < C.mix / 100 ? 1 : 0; N++; return true;
   }
   return false;
 }
 function removeBottom() {     // quitar el grano más "abajo" según la gravedad (invisible)
-  let best = -1, bp = -1e9;
-  for (let i = 0; i < N; i++) { const p = px[i] * gx + py[i] * gy; if (p > bp) { bp = p; best = i; } }
+  let best = -1, bp = -1e9; const sg = F.g < 0 ? -1 : 1;   // el extremo donde se acumula
+  for (let i = 0; i < N; i++) { const p = (px[i] * gx + py[i] * gy) * sg; if (p > bp) { bp = p; best = i; } }
   if (best >= 0) removeAt(best);
 }
 function drainHole(count, hw) {  // quitar granos que pasan por el hueco del centro inferior
-  let removed = 0;
+  let removed = 0;   // el hueco está donde se acumula: abajo, o arriba si es humo
   for (let i = N - 1; i >= 0 && removed < count; i--)
-    if (py[i] > WH - PR - 3 && Math.abs(px[i] - WW / 2) < hw) { removeAt(i); removed++; }
+    if ((F.g < 0 ? py[i] < PR + 3 : py[i] > WH - PR - 3) && Math.abs(px[i] - WW / 2) < hw) { removeAt(i); removed++; }
   return removed;
 }
 function hourglassTick() {
