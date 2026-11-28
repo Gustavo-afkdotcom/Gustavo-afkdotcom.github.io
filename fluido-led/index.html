@@ -70,6 +70,14 @@
   <div class="grab"></div>
   <h3>Temas</h3>
   <div class="themes" id="themes"></div>
+  <h3>Estética del fondo</h3>
+  <div class="row" id="o-estetica"></div>
+  <div id="fav-box" style="display:none">
+    <div class="row" style="margin-top:10px"><button class="chip" id="b-random">Probar combinación aleatoria</button><button class="chip" id="b-heart">♥ Guardar como favorita</button></div>
+    <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor. En el fondo o en el juego: <b>toque con dos dedos</b> = otra combinación; <b>dibuja un corazón</b> con el dedo = se guarda como favorita.</div>
+    <h3>Mis favoritas ♥</h3>
+    <div class="themes" id="favthemes"></div>
+  </div>
   <h3>Mis temas</h3>
   <div class="themes" id="mythemes"></div>
   <div class="row" style="margin-top:8px"><button class="chip" id="b-savetheme">Guardar la configuración actual</button></div>
@@ -202,12 +210,13 @@ function getPal(k) {
   return palCache[k] = {deep: c.map(v => v * .32), mid: c, hi: mx(c, [255, 255, 255], .72), off: c.map(v => Math.round(v * .09 + 10))};
 }
 const colorCss = k => SWATCH[k] && !SWATCH[k].startsWith('conic') ? SWATCH[k] : isHex(k) ? k : k === 'arcoiris' ? '#f3f' : '#aaa';
+const ESTETICAS = {fija:'Fija (la que configuras aquí)', aleatoria:'Aleatoria: cambia cada vez que enciendes la pantalla', favoritas:'Rotar mis favoritas ♥'};
 const HOLES = {ultimo:'Difícil: un hoyo (último dígito)', minutos:'Media: dos hoyos (minutos)', todos:'Fácil: un hoyo en cada número'};
-const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
-const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
+const SCOLORS = {auto:null, blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
+const SCOL_SW = {auto:'linear-gradient(135deg,#fff 0 50%,#111 50% 100%)', blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, holes:'ultimo', gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'auto', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, holes:'ultimo', estetica:'fija', gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
@@ -219,7 +228,7 @@ if (Q.has('scolor') && !Q.has('ccolor') && Q.has('clock')) C.ccolor = Q.get('sco
 for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
 if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color] && !isHex(C.color)) C.color = DEF.color; if (!PALS[C.color2] && !isHex(C.color2)) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
-if (!MODES[C.mode]) C.mode = DEF.mode; if (!HOLES[C.holes]) C.holes = DEF.holes; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
+if (!MODES[C.mode]) C.mode = DEF.mode; if (!HOLES[C.holes]) C.holes = DEF.holes; if (!ESTETICAS[C.estetica]) C.estetica = DEF.estetica; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
 if (!(C.ccolor in SCOLORS) && !isHex(C.ccolor)) C.ccolor = DEF.ccolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
 function save() {
@@ -925,7 +934,12 @@ function rasterize() {
   const P = getPal(C.color), P2 = getPal(C.color2), d = img.data, fl = fullLevel || 1, foamK = F.foam;
   const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm;
   const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
-  const toRGB = k => isHex(k) ? hexRgb(k) : SCOLORS[k] || (P.rainbow ? WHITE : P.mid);
+  const contrast = () => {   // tono opuesto al fluido (mismo criterio que el fondo)
+    const [r0, g0, b0] = P.rainbow ? [255, 0, 128] : P.mid, mx = Math.max(r0, g0, b0), mn = Math.min(r0, g0, b0);
+    if (mx - mn < 10) return [255, 140, 0];
+    return [mx + mn - r0, mx + mn - g0, mx + mn - b0].map(v => Math.min(255, v * 1.1 + 20));
+  };
+  const toRGB = k => k === 'auto' ? contrast() : isHex(k) ? hexRgb(k) : SCOLORS[k] || (P.rainbow ? WHITE : P.mid);
   const CC = toRGB(C.ccolor);
   const SC = toRGB(C.scolor), edge = Math.max(lw, lh) * .6;
   const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
@@ -1133,7 +1147,7 @@ function themeCard(t, del) {
   const nm = document.createElement('b'); nm.textContent = t.name;
   const ds = document.createElement('small'); ds.textContent = t.desc || '';
   b.append(dots, nm, ds);
-  b.addEventListener('click', () => { applyTheme(t.cfg); toast(t.name); });
+  b.addEventListener('click', () => { if (t.merge) { Object.assign(C, t.cfg); save(); resize(); buildPanel(); } else applyTheme(t.cfg); toast(t.name); });
   if (del) {
     const x = document.createElement('button'); x.className = 'del'; x.textContent = '×'; x.setAttribute('aria-label', 'Eliminar tema');
     x.addEventListener('click', ev => { ev.stopPropagation(); del(); });
@@ -1141,6 +1155,20 @@ function themeCard(t, del) {
   }
   return b;
 }
+function buildFavs() {
+  if (!window.FluidoApp || !window.FluidoApp.getFavorites) return;
+  $('fav-box').style.display = '';
+  const el = $('favthemes'); el.innerHTML = '';
+  let favs = []; try { favs = JSON.parse(window.FluidoApp.getFavorites() || '[]'); } catch (e) {}
+  if (!favs.length) { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Todavía no hay favoritas: dibuja un corazón en el fondo o en el juego, o usa el botón ♥.'; el.appendChild(n); }
+  favs.forEach((f, i) => el.appendChild(themeCard({name: f.label, desc: '♥ favorita', merge: true, cfg: Object.assign({}, f.cfg)}, () => { window.FluidoApp.removeFavorite(i); buildPanel(); })));
+}
+$('b-random').addEventListener('click', () => {
+  try { const l = JSON.parse(window.FluidoApp.randomLooks(JSON.stringify(C))); Object.assign(C, l); save(); resize(); buildPanel(); } catch (e) {}
+});
+$('b-heart').addEventListener('click', () => {
+  try { const label = window.FluidoApp.addFavorite(JSON.stringify(C)); toast('♥ Guardada: ' + label); buildPanel(); } catch (e) {}
+});
 function buildThemes() {
   const el = $('themes'); el.innerHTML = '';
   for (const t of THEMES) el.appendChild(themeCard(t));
@@ -1194,6 +1222,8 @@ function buildPanel() {
   slider('asens', v => v + '%');
   slider('tsens', v => v + '%');
   chips('o-holes', HOLES, 'holes', () => {});
+  chips('o-estetica', ESTETICAS, 'estetica', () => {});
+  buildFavs();
   if (window.FluidoApp && window.FluidoApp.play) {
     $('play-box').style.display = '';
     let b = 0; try { b = window.FluidoApp.getBest(); } catch (e) {}

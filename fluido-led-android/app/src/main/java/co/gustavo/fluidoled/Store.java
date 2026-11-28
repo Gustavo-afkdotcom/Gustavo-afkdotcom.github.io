@@ -3,6 +3,7 @@ package co.gustavo.fluidoled;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Ajustes compartidos entre la app (página) y el fondo nativo. */
@@ -14,39 +15,12 @@ final class Store {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
+    static final String KEY_FAVS = "favs", KEY_FAV_IDX = "favIdx";
+
     static Cfg load(Context ctx) {
         SharedPreferences p = prefs(ctx);
         Cfg c = new Cfg();
-        try {
-            String s = p.getString(KEY_CFG, null);
-            if (s != null) {
-                JSONObject o = new JSONObject(s);
-                c.fluid = o.optString("fluid", c.fluid);
-                c.color = o.optString("color", c.color);
-                c.color2 = o.optString("color2", c.color2);
-                c.led = o.optString("led", c.led);
-                c.shape = o.optString("shape", c.shape);
-                c.mode = o.optString("mode", c.mode);
-                c.scolor = o.optString("scolor", c.scolor);
-                c.ccolor = o.optString("ccolor", o.optString("scolor", c.ccolor));
-                c.hg = o.optString("hg", c.hg);
-                c.holes = o.optString("holes", c.holes);
-                c.mix = o.optInt("mix", c.mix);
-                c.off = o.optInt("off", c.off);
-                c.glow = o.optInt("glow", c.glow);
-                c.cols = o.optInt("cols", c.cols);
-                c.rows = o.optInt("rows", c.rows);
-                c.fill = o.optInt("fill", c.fill);
-                c.grav = o.optInt("grav", c.grav);
-                c.nshapes = o.optInt("nshapes", c.nshapes);
-                c.size = o.optInt("size", c.size);
-                c.clock = o.optInt("clock", c.clock);
-                c.c24 = o.optInt("c24", c.c24);
-                c.csize = o.optInt("csize", c.csize);
-                c.flow = o.optInt("flow", c.flow);
-                c.tsens = o.optInt("tsens", c.tsens);
-            }
-        } catch (Exception ignored) {}
+        try { String s = p.getString(KEY_CFG, null); if (s != null) apply(c, new JSONObject(s)); } catch (Exception ignored) {}
         try {
             String d = p.getString(KEY_DRAW, null);
             if (d != null && !d.isEmpty()) {
@@ -54,6 +28,77 @@ final class Store {
                 c.setDrawingRle(o.optInt("c"), o.optInt("r"), o.optString("d", null));
             }
         } catch (Exception ignored) {}
+        return c;
+    }
+
+    /** Copia en c los ajustes presentes en o (los que faltan se quedan como están). */
+    static void apply(Cfg c, JSONObject o) {
+        c.fluid = o.optString("fluid", c.fluid);
+        c.color = o.optString("color", c.color);
+        c.color2 = o.optString("color2", c.color2);
+        c.led = o.optString("led", c.led);
+        c.shape = o.optString("shape", c.shape);
+        c.mode = o.optString("mode", c.mode);
+        c.scolor = o.optString("scolor", c.scolor);
+        c.ccolor = o.optString("ccolor", o.optString("scolor", c.ccolor));
+        c.hg = o.optString("hg", c.hg);
+        c.holes = o.optString("holes", c.holes);
+        c.estetica = o.optString("estetica", c.estetica);
+        c.mix = o.optInt("mix", c.mix);
+        c.off = o.optInt("off", c.off);
+        c.glow = o.optInt("glow", c.glow);
+        c.cols = o.optInt("cols", c.cols);
+        c.rows = o.optInt("rows", c.rows);
+        c.fill = o.optInt("fill", c.fill);
+        c.grav = o.optInt("grav", c.grav);
+        c.nshapes = o.optInt("nshapes", c.nshapes);
+        c.size = o.optInt("size", c.size);
+        c.clock = o.optInt("clock", c.clock);
+        c.c24 = o.optInt("c24", c.c24);
+        c.csize = o.optInt("csize", c.csize);
+        c.flow = o.optInt("flow", c.flow);
+        c.tsens = o.optInt("tsens", c.tsens);
+    }
+
+    /** Solo la parte estética (lo que cambia entre variaciones). */
+    static JSONObject looks(Cfg c) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("fluid", c.fluid); o.put("color", c.color); o.put("color2", c.color2); o.put("mix", c.mix);
+            o.put("led", c.led); o.put("off", c.off); o.put("glow", c.glow); o.put("cols", c.cols); o.put("rows", c.rows);
+            o.put("fill", c.fill); o.put("grav", c.grav); o.put("scolor", c.scolor); o.put("ccolor", c.ccolor);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    static JSONArray favorites(Context ctx) {
+        try { return new JSONArray(prefs(ctx).getString(KEY_FAVS, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+    /** Guarda la estética como favorita con su etiqueta; devuelve la etiqueta. */
+    static String addFavorite(Context ctx, Cfg c) {
+        JSONArray a = favorites(ctx);
+        String label = Aesthetics.label(c);
+        int same = 0;
+        for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null && a.optJSONObject(i).optString("label").startsWith(label)) same++;
+        if (same > 0) label = label + " " + (same + 1);
+        try {
+            JSONObject f = new JSONObject();
+            f.put("label", label); f.put("cfg", looks(c)); f.put("t", System.currentTimeMillis());
+            a.put(f);
+            prefs(ctx).edit().putString(KEY_FAVS, a.toString()).apply();
+        } catch (Exception ignored) {}
+        return label;
+    }
+    /** Siguiente favorita para la rotación (null si no hay). */
+    static Cfg nextFavorite(Context ctx, Cfg base) {
+        JSONArray a = favorites(ctx);
+        if (a.length() == 0) return null;
+        SharedPreferences p = prefs(ctx);
+        int i = (p.getInt(KEY_FAV_IDX, -1) + 1) % a.length();
+        p.edit().putInt(KEY_FAV_IDX, i).apply();
+        Cfg c = base.copy();
+        JSONObject f = a.optJSONObject(i);
+        if (f != null && f.optJSONObject("cfg") != null) apply(c, f.optJSONObject("cfg"));
         return c;
     }
 }

@@ -580,16 +580,18 @@ public final class Sim {
      * 1) toque en la figura: se activa; 2) toque en cualquier punto: dispara una telaraña y se ancla ahí;
      * 3) agarrar la figura, jalar y soltar: sale disparada (más estiras, más fuerza) y rebota.
      */
-    public synchronized void screenTap(int fingers, long tMs, float sx, float sy) {
+    public synchronized boolean screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
-        if (b == null) return;
+        if (b == null) return false;
         float x = toWX(sx), y = toWY(sy);
-        if (hits(b, x, y) && creature != BALA && creature != PEZ) { armed = true; armedT = 5; flash = 1; return; }
+        if (hits(b, x, y) && creature != BALA && creature != PEZ) { armed = true; armedT = 5; flash = 1; return true; }
         if (armed && creature != BALA) {
             armed = false; flash = 1;
             pivX = x; pivY = y; pLen = Math.max(BS * 1.2f, hypot(b.x - x, b.y - y));
             ropeT = 0; creature = TELA; morph = 0;
+            return true;
         }
+        return false;
     }
     void startFish(Body b) {
         if (creature == PEZ) return;
@@ -821,6 +823,8 @@ public final class Sim {
     public synchronized boolean onFigure(float sx, float sy) {
         Body b = creatureBody(); return b != null && hits(b, toWX(sx), toWY(sy));
     }
+    public synchronized boolean dragging() { return dragBody != null; }
+    public float heartT = 0;                                  // animación al guardar una favorita
     public synchronized void touchUp() {
         touching = false;
         if (dragBody != null && dragBody == creatureBody() && creature == PENDULO) { dragBody.drag = false; launch(dragBody); dragBody = null; return; }
@@ -856,6 +860,7 @@ public final class Sim {
         flash *= .85f;
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
+        heartT = Math.max(0, heartT - el / 1000f);
         if (armed) { armedT -= el / 1000f; if (armedT <= 0) armed = false; }
         if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
         rasterize();
@@ -881,7 +886,21 @@ public final class Sim {
         float r = P.deep[0] + (P.mid[0] - P.deep[0]) * k, g = P.deep[1] + (P.mid[1] - P.deep[1]) * k, b = P.deep[2] + (P.mid[2] - P.deep[2]) * k;
         tmp[0] = r + (P.hi[0] - r) * f; tmp[1] = g + (P.hi[1] - g) * f; tmp[2] = b + (P.hi[2] - b) * f;
     }
+    /** Color de la figura y la bola que contrasta con el fluido y no se confunde con la hora. */
+    int[] contrastColor() {
+        int[] base = getPal(C.color).rainbow ? rgb(255, 0, 128) : getPal(C.color).mid;
+        float h = Aesthetics.hueOf(base);
+        if (h < 0) h = 30;
+        float target = h + 180;
+        int[] cc = toRGBplain(C.ccolor);
+        float hc = cc == null ? -1 : Aesthetics.hueOf(cc);
+        if (hc >= 0) { float d = Math.abs(((target - hc) % 360 + 540) % 360 - 180); if (d < 45) target += 60; }
+        if (C.mix > 0) { float h2 = Aesthetics.hueOf(getPal(C.color2).mid); if (h2 >= 0) { float d = Math.abs(((target - h2) % 360 + 540) % 360 - 180); if (d < 40) target -= 70; } }
+        return hexRgb(Aesthetics.hsv(target, .85f, 1));
+    }
+    int[] toRGBplain(String k) { return isHex(k) ? hexRgb(k) : SCOLORS.get(k); }
     int[] toRGB(String k, Pal P) {
+        if ("auto".equals(k)) return contrastColor();
         if (isHex(k)) return hexRgb(k);
         int[] c = SCOLORS.get(k);
         return c != null ? c : P.rainbow ? WHITE : P.mid;
@@ -953,6 +972,15 @@ public final class Sim {
         int avail = 0, occ = 0;
         if (overlay == null || overlay.length != n) overlay = new byte[n];
         java.util.Arrays.fill(overlay, (byte) 0);
+        if (heartT > 0) {                                  // corazón que late al guardar la estética
+            float sc = WW * .2f * (1 + .12f * (float) Math.sin(tClock * 14)), cx = WW / 2, cy = WH * .5f;
+            for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
+                float X = Math.abs(((x + .5f) * lw - cx) / (sc * 1.75f)), Y = -(((y + .5f) * lh - cy) / (sc * 1.75f)) + .55f, d;
+                if (Y + X > 1) d = (float) Math.sqrt(dot2(X - .25f, Y - .75f)) - (float) (Math.sqrt(2) / 4);
+                else { float m = .5f * Math.max(X + Y, 0); d = (float) Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * sign(X - Y); }
+                if (d < 0) overlay[id] = 3;
+            }
+        }
         if (gameOn()) {                                   // puntaje de este minuto (izquierda) y récord (derecha)
             String sc = String.valueOf(score), bs = String.valueOf(best);
             miniText(sc, 2, 2, (byte) 1);
@@ -1010,6 +1038,7 @@ public final class Sim {
             }
             if (overlay[id] == 1) { r = HC[0]; g = HC[1]; bl = HC[2]; b = 1; }
             else if (overlay[id] == 2) { r = 210; g = 210; bl = 210; b = .55f; }
+            else if (overlay[id] == 3) { r = 255; g = 60; bl = 110; b = Math.min(1, heartT); }
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
             if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }
         }

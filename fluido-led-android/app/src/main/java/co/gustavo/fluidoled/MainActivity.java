@@ -90,6 +90,23 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void saveConfig(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_CFG, json).apply(); }
         @JavascriptInterface public void play() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GameActivity.class))); }
         @JavascriptInterface public int getBest() { return Store.prefs(MainActivity.this).getInt(GameActivity.KEY_BEST, 0); }
+        @JavascriptInterface public String getFavorites() { return Store.favorites(MainActivity.this).toString(); }
+        @JavascriptInterface public void removeFavorite(int i) {
+            org.json.JSONArray a = Store.favorites(MainActivity.this), b = new org.json.JSONArray();
+            for (int k = 0; k < a.length(); k++) if (k != i) b.put(a.opt(k));
+            Store.prefs(MainActivity.this).edit().putString(Store.KEY_FAVS, b.toString()).apply();
+        }
+        /** Combinación aleatoria a partir de los ajustes actuales (JSON de la página); devuelve la parte estética. */
+        @JavascriptInterface public String randomLooks(String json) {
+            Cfg c = new Cfg();
+            try { Store.apply(c, new org.json.JSONObject(json)); } catch (Exception ignored) {}
+            return Store.looks(Aesthetics.random(c, new java.util.Random())).toString();
+        }
+        @JavascriptInterface public String addFavorite(String json) {
+            Cfg c = new Cfg();
+            try { Store.apply(c, new org.json.JSONObject(json)); } catch (Exception ignored) {}
+            return Store.addFavorite(MainActivity.this, c);
+        }
         @JavascriptInterface public String getDiag() { return Store.prefs(MainActivity.this).getString(Store.KEY_DIAG, ""); }
         @JavascriptInterface public void saveDrawing(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_DRAW, json == null ? "" : json).apply(); }
     }

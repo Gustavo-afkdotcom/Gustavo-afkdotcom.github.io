@@ -38,7 +38,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
     private volatile boolean running, needConfig = true;
     private long lastFrame;
     private int savedBest;
-    private Cfg cfg;
+    private Cfg cfg, active;
+    private volatile boolean applyPending;
+    private final java.util.Random rnd = new java.util.Random();
+    private final float[] stroke = new float[4000]; private int np; private boolean strokeOk;
+    private void applyActive() {
+        sim.configure(active, width, height);
+        sim.best = savedBest;
+        renderer.prepare(width, height, sim.cols, sim.rows, active.led, active.off != 0, sim.offColor());
+        taps.sens = active.tsens / 100f;
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -116,12 +125,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
             cfg = Store.load(this);
             if ("ninguna".equals(cfg.shape) || "recipiente".equals(cfg.mode)) { cfg.shape = "anillo"; cfg.mode = "fijo"; cfg.size = 19; cfg.nshapes = 1; }   // el juego necesita el anillo
             cfg.clock = 1;
-            int best = Store.prefs(this).getInt(KEY_BEST, 0);
-            sim.configure(cfg, width, height);
-            sim.best = best; savedBest = best;
-            renderer.prepare(width, height, sim.cols, sim.rows, cfg.led, cfg.off != 0, sim.offColor());
-            taps.sens = cfg.tsens / 100f;
+            savedBest = Store.prefs(this).getInt(KEY_BEST, 0);
+            if (active == null || "fija".equals(cfg.estetica)) active = "aleatoria".equals(cfg.estetica) ? Aesthetics.random(cfg, rnd) : cfg;
+            applyActive(); applyPending = false;
         }
+        if (applyPending) { applyPending = false; applyActive(); }
         long now = SystemClock.uptimeMillis();
         sim.frame(lastFrame == 0 ? 16.67f : now - lastFrame);
         lastFrame = now;
@@ -129,7 +137,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
         Canvas c = null;
         try {
             c = h.getSurface().lockHardwareCanvas();
-            if (c != null) renderer.draw(c, sim.pixels, Math.min(100, cfg.glow + (int) (sim.flash * 35)));
+            if (c != null) renderer.draw(c, sim.pixels, Math.min(100, active.glow + (int) (sim.flash * 35)));
         } catch (Exception ignored) {
         } finally {
             if (c != null) try { h.getSurface().unlockCanvasAndPost(c); } catch (Exception ignored) {}
@@ -143,15 +151,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY(); fingers = 1; moved = false;
-                sim.touchDown(e.getX(), e.getY()); break;
+                sim.touchDown(e.getX(), e.getY());
+                np = 0; strokeOk = !sim.dragging();
+                break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 fingers = Math.max(fingers, e.getPointerCount()); break;
             case MotionEvent.ACTION_MOVE:
                 if (Math.hypot(e.getX() - downX, e.getY() - downY) > 40) moved = true;
+                if (strokeOk && fingers == 1 && np < stroke.length - 1) { stroke[np++] = e.getX(); stroke[np++] = e.getY(); }
                 sim.touchMove(e.getX(), e.getY()); break;
             case MotionEvent.ACTION_UP:
                 sim.touchUp();
-                if (!moved && SystemClock.uptimeMillis() - downT < 350) sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
+                if (!moved && SystemClock.uptimeMillis() - downT < 350) {
+                    boolean used = sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
+                    if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(active, rnd); applyPending = true; }   // dos dedos: otra combinación
+                } else if (moved && strokeOk && fingers == 1 && active != null && HeartRecognizer.isHeart(stroke, np / 2)) {
+                    String label = Store.addFavorite(this, active); sim.heartT = 1.6f;                    // corazón: guardar esta estética
+                    android.widget.Toast.makeText(this, "♥ Guardada: " + label, android.widget.Toast.LENGTH_SHORT).show();
+                }
                 break;
             case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
         }

@@ -1,0 +1,77 @@
+package co.gustavo.fluidoled;
+
+import java.util.Random;
+
+/** Variaciones aleatorias de la estética y su etiqueta. Java puro. */
+public final class Aesthetics {
+    private Aesthetics() {}
+
+    static String hex(int r, int g, int b) { return String.format("#%02x%02x%02x", clamp(r), clamp(g), clamp(b)); }
+    static int clamp(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+    /** HSV (h en grados, s y v entre 0 y 1) a #rrggbb. */
+    static String hsv(float h, float s, float v) {
+        h = ((h % 360) + 360) % 360;
+        float c = v * s, x = c * (1 - Math.abs((h / 60f) % 2 - 1)), m = v - c, r, g, b;
+        if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; } else if (h < 180) { r = 0; g = c; b = x; }
+        else if (h < 240) { r = 0; g = x; b = c; } else if (h < 300) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+        return hex(Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255));
+    }
+    static float hueOf(int[] c) {
+        float r = c[0] / 255f, g = c[1] / 255f, b = c[2] / 255f, mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b)), d = mx - mn;
+        if (d < 1e-4) return -1;   // gris
+        float h = mx == r ? ((g - b) / d) % 6 : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        h *= 60; return h < 0 ? h + 360 : h;
+    }
+
+    /** Nueva combinación a partir de la actual: conserva la figura, el reloj, el juego y el dibujo; varía lo visual. */
+    public static Cfg random(Cfg base, Random r) {
+        Cfg c = base.copy();
+        String[] fluids = {"agua", "gas", "miel"};                   // agua, humo y lava
+        c.fluid = fluids[r.nextInt(fluids.length)];
+        float h = r.nextFloat() * 360;
+        float[] schemes = {180, 150, 120, 30, -30, 210};               // complementario, dividido, tríada, análogos
+        float h2 = h + schemes[r.nextInt(schemes.length)];
+        float s1 = .7f + r.nextFloat() * .3f;
+        if ("miel".equals(c.fluid) && r.nextFloat() < .6f) h = r.nextFloat() * 45;   // la lava suele ir en rojos y naranjas
+        c.color = hsv(h, s1, 1);
+        c.mix = r.nextFloat() < .4f ? 0 : 20 + r.nextInt(5) * 10;
+        c.color2 = hsv(h2, .6f + r.nextFloat() * .4f, 1);
+        // la hora: blanca, o un tercer tono que no choque con el fluido
+        c.ccolor = r.nextFloat() < .45f ? "blanco" : hsv(h + 90 + r.nextInt(3) * 60, .45f + r.nextFloat() * .4f, 1);
+        c.scolor = "auto";                                            // la figura y la bola siempre en contraste
+        String[] leds = {"redondo", "redondo", "cuadrado", "pixel"};
+        c.led = leds[r.nextInt(leds.length)];
+        c.cols = 28 + r.nextInt(37);
+        c.rows = 0;
+        c.glow = r.nextInt(8) * 10;
+        c.off = r.nextFloat() < .6f ? 1 : 0;
+        c.fill = 30 + r.nextInt(41);
+        c.grav = 60 + r.nextInt(13) * 10;
+        return c;
+    }
+
+    static final String[] HUES = {"rojo", "naranja", "ámbar", "amarillo", "lima", "verde", "esmeralda", "turquesa", "cian", "azul", "índigo", "violeta", "magenta", "rosa"};
+    static final float[] HUE_AT = {0, 25, 40, 55, 80, 115, 145, 170, 190, 220, 245, 275, 305, 335};
+    static String colorName(String k) {
+        switch (k) {
+            case "cian": case "verde": case "magenta": case "lava": case "plata": case "arena": case "blanco": return k;
+            case "ambar": return "ámbar";
+            case "arcoiris": return "arcoíris";
+        }
+        if (!Sim.isHex(k)) return k;
+        int[] c = Sim.hexRgb(k);
+        float h = hueOf(c);
+        if (h < 0) return Math.max(c[0], Math.max(c[1], c[2])) > 200 ? "blanco" : "gris";
+        int best = 0; float bd = 999;
+        for (int i = 0; i < HUE_AT.length; i++) { float d = Math.abs(h - HUE_AT[i]); d = Math.min(d, 360 - d); if (d < bd) { bd = d; best = i; } }
+        return HUES[best];
+    }
+    /** Etiqueta descriptiva, p. ej. "Humo violeta y ámbar". */
+    public static String label(Cfg c) {
+        String f = "gas".equals(c.fluid) ? "Humo" : "miel".equals(c.fluid) ? "Lava" : "agua".equals(c.fluid) ? "Agua"
+                : Character.toUpperCase(c.fluid.charAt(0)) + c.fluid.substring(1);
+        String a = colorName(c.color);
+        if (c.mix > 0) { String b = colorName(c.color2); if (!b.equals(a)) return f + " " + a + " y " + b; }
+        return f + " " + a;
+    }
+}
