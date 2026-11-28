@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'co.gustavo.fluidoled'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'co.gustavo.fluidoled'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    // la llave de firma NO va en el repositorio: se lee de keystore.properties (local)
+    def kp = new Properties()
+    def kf = rootProject.file('keystore.properties')
+    if (kf.exists()) kf.withInputStream { kp.load(it) }
+    signingConfigs {
+        release {
+            if (kf.exists()) {
+                storeFile rootProject.file(kp['storeFile'])
+                storePassword kp['storePassword']
+                keyAlias kp['keyAlias']
+                keyPassword kp['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; if (kf.exists()) signingConfig signingConfigs.release }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+// la página web es la misma de GitHub Pages: se copia dentro de la app
+tasks.register('copyPage', Copy) {
+    from '../../fluido-led/index.html'
+    into 'src/main/assets'
+}
+preBuild.dependsOn copyPage

@@ -112,6 +112,7 @@
   <div class="row"><button class="chip" id="t-clock">Mostrar la hora</button><button class="chip" id="t-c24">Formato 24 h</button></div>
   <div id="g-clock">
     <div class="sl"><span>Tamaño</span><input id="s-csize" type="range" min="30" max="100" step="5"><span id="v-csize"></span></div>
+    <h3>Color del reloj</h3><div class="row" id="o-ccolor"></div>
     <div class="note">Los números son sólidos: el fluido choca con ellos.</div>
   </div>
 
@@ -123,7 +124,7 @@
     <div class="note">La cantidad de arena marca la hora del día y reemplaza el control de cantidad. Al elegirlo se activan la arena y el reloj; puedes cambiarlos después.</div>
   </div>
 
-  <h3>Color de figuras, reloj y dibujos</h3><div class="row" id="o-scolor"></div>
+  <h3>Color de figuras y dibujos</h3><div class="row" id="o-scolor"></div>
 
   <h2>Sonido</h2>
   <div class="row"><button class="chip" id="t-audio">Reaccionar al sonido (micrófono)</button></div>
@@ -133,6 +134,10 @@
   <h2>Pantalla</h2>
   <div class="row"><button class="chip" id="t-gear">Mostrar botones ⚙ y ✎</button></div>
   <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
+  <div class="acts" id="app-acts" style="display:none">
+    <button class="btn main" id="b-wall">Poner como fondo de pantalla</button>
+  </div>
+  <div class="note" id="app-note" style="display:none">Los cambios que hagas aquí se aplican al fondo cuando vuelvas a la pantalla de inicio.</div>
   <div class="acts">
     <button class="btn" id="b-reset">Reiniciar fluido</button>
     <button class="btn" id="b-link">Copiar enlace</button>
@@ -182,17 +187,20 @@ const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, asens:100, gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
-try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) Object.assign(C, sv); } catch (e) {}
+try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
 const Q = new URLSearchParams(location.search);
+const WP = Q.has('wp');   // modo fondo de pantalla (dentro de la app): sin botones ni ajustes
 for (const k in DEF) if (Q.has(k)) C[k] = typeof DEF[k] === 'number' ? +Q.get(k) : Q.get(k);
 if (Q.has('p')) C.color = Q.get('p');
+if (Q.has('scolor') && !Q.has('ccolor') && Q.has('clock')) C.ccolor = Q.get('scolor');   // enlaces viejos: el reloj tenía el color de las figuras
 for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
 if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color] && !isHex(C.color)) C.color = DEF.color; if (!PALS[C.color2] && !isHex(C.color2)) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
 if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
+if (!(C.ccolor in SCOLORS) && !isHex(C.ccolor)) C.ccolor = DEF.ccolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
 function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(Object.assign({}, C, {fast:0}))); } catch (e) {} }
 
@@ -748,7 +756,7 @@ cv.addEventListener('pointerdown', e => {
   if (AU.ctx && AU.ctx.state === 'suspended') AU.ctx.resume();
   const [x, y] = toWorld(e.clientX, e.clientY);
   downAt = [e.clientX, e.clientY];
-  clearTimeout(pressTimer); pressTimer = setTimeout(() => { touch = null; if (dragBody) dragBody.drag = false; dragBody = null; openPanel(); }, 650);
+  clearTimeout(pressTimer); if (!WP) pressTimer = setTimeout(() => { touch = null; if (dragBody) dragBody.drag = false; dragBody = null; openPanel(); }, 650);
   dragBody = null;
   for (const b of bodies) {
     const d = sdfBody(b, x, y);
@@ -863,13 +871,16 @@ function rasterize() {
   if (hasB || hasC) for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
     const wx = (x + .5) * lw, wy = (y + .5) * lh;
     let v = hasB ? sdfShapes(wx, wy) : 1e9;
-    if ((CK.on && sdfClock(wx, wy) < 0) || (DR.any && DR.g[id])) v = -1e6;     // LED del reloj o del dibujo
+    if (DR.any && DR.g[id]) v = -1e6;                 // LED del dibujo
+    if (CK.on && sdfClock(wx, wy) < 0) v = -2e6;      // LED del reloj
     shp[id] = v;
   }
   const P = getPal(C.color), P2 = getPal(C.color2), d = img.data, fl = fullLevel || 1, foamK = F.foam;
   const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm;
   const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
-  const SC = isHex(C.scolor) ? hexRgb(C.scolor) : SCOLORS[C.scolor] || (P.rainbow ? WHITE : P.mid), edge = Math.max(lw, lh) * .6;
+  const toRGB = k => isHex(k) ? hexRgb(k) : SCOLORS[k] || (P.rainbow ? WHITE : P.mid);
+  const CC = toRGB(C.ccolor);
+  const SC = toRGB(C.scolor), edge = Math.max(lw, lh) * .6;
   const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
   let avail = 0, occ = 0;
   for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
@@ -894,7 +905,7 @@ function rasterize() {
       if (sd < -1e5) { sb = 1; solid = true; }
       else if (cont) { const a = Math.abs(sd); if (a < edge) sb = .55 * (1 - a / edge * .5); }
       else if (sd < 0) { sb = sd > -edge ? 1 : .8; solid = true; }
-      if (solid || sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
+      if (solid || sb > b) { const K = sd < -1.5e6 ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb; }
     }
     const o = id * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = b * 255;
     if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5) occ++; }
@@ -935,10 +946,27 @@ function frame(now) {
   rasterize(); render();
   requestAnimationFrame(frame);
 }
+// al volver a verse, tomar los ajustes y el dibujo que se hayan cambiado en otra pantalla (la app de ajustes)
+let lastCfg = '', lastDraw = '';
+function snapshotStore() { try { lastCfg = (store && store.getItem('fluidoLed2')) || ''; lastDraw = (store && store.getItem('fluidoLedDraw')) || ''; } catch (e) {} }
+function syncFromStore() {
+  try {
+    if (!store) return;
+    const cf = store.getItem('fluidoLed2') || '', dw = store.getItem('fluidoLedDraw') || '';
+    if (cf === lastCfg && dw === lastDraw) return;
+    lastCfg = cf; lastDraw = dw;
+    const sv = cf ? JSON.parse(cf) : null; if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; }
+    DR.g = null; DR.c = 0; resize();
+  } catch (e) {}
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) running = false;
-  else if (!running) { running = true; last = performance.now(); buildClock(false); requestAnimationFrame(frame); }
+  else {
+    if (WP) syncFromStore();
+    if (!running) { running = true; last = performance.now(); buildClock(false); requestAnimationFrame(frame); }
+  }
 });
+if (WP) setInterval(() => { if (!document.hidden) syncFromStore(); }, 2000);
 
 // ================= Panel =================
 const $ = id => document.getElementById(id);
@@ -990,7 +1018,7 @@ function toggle(id, key, onChange) {
   const b = $(id); b.classList.toggle('on', !!C[key]);
   b.onclick = () => { C[key] = C[key] ? 0 : 1; save(); onChange(); buildPanel(); };
 }
-const LOOK_KEYS = ['fluid','color','mix','color2','led','off','glow','cols','rows','fill','grav','shape','nshapes','mode','size','scolor','clock','c24','csize','hg','flow'];
+const LOOK_KEYS = ['fluid','color','mix','color2','led','off','glow','cols','rows','fill','grav','shape','nshapes','mode','size','scolor','ccolor','clock','c24','csize','hg','flow'];
 const THEMES = [
   {name:'Tu favorito', desc:'Humo blanco y arena, anillo rojo, reloj grande que se llena',
    cfg:{fluid:'gas', color:'blanco', mix:70, color2:'arena', off:0, glow:0, cols:64, rows:140, fill:80, grav:20, shape:'anillo', mode:'fijo', size:19, scolor:'rojo', clock:1, csize:100, hg:'llenar', flow:20}},
@@ -1015,6 +1043,7 @@ const THEMES = [
   {name:'Lava y obsidiana', desc:'Miel lava con burbujas amarillas que suben',
    cfg:{fluid:'miel', color:'lava', mix:20, color2:'#ffdf6b', scolor:'#ffdf6b', led:'pixel', cols:36, glow:60}},
 ];
+for (const t of THEMES) if (t.cfg.clock && t.cfg.scolor && !t.cfg.ccolor) t.cfg.ccolor = t.cfg.scolor;
 let myThemes = []; try { myThemes = JSON.parse((store && store.getItem('fluidoLedThemes')) || '[]') || []; } catch (e) { myThemes = []; }
 function saveMyThemes() { try { store && store.setItem('fluidoLedThemes', JSON.stringify(myThemes)); } catch (e) {} }
 function themeMatches(cfg) { const t = Object.assign({}, DEF, cfg); return LOOK_KEYS.every(k => String(t[k]) === String(C[k])); }
@@ -1027,7 +1056,9 @@ function themeCard(t, del) {
   const cfg = Object.assign({}, DEF, t.cfg);
   const dots = document.createElement('span'); dots.className = 'dots';
   const list = [cfg.color]; if (cfg.mix > 0) list.push(cfg.color2);
-  if (cfg.clock || cfg.shape !== 'ninguna') list.push(isHex(cfg.scolor) ? cfg.scolor : SCOL_SW[cfg.scolor] && !SCOL_SW[cfg.scolor].startsWith('linear') ? SCOL_SW[cfg.scolor] : '#fff');
+  const sw = k => isHex(k) ? k : SCOL_SW[k] && !SCOL_SW[k].startsWith('linear') ? SCOL_SW[k] : '#fff';
+  if (cfg.clock) list.push(sw(cfg.ccolor));
+  if (cfg.shape !== 'ninguna' && (!cfg.clock || cfg.scolor !== cfg.ccolor)) list.push(sw(cfg.scolor));
   for (const c of list) { const i = document.createElement('i'); const css = colorCss(c); i.style.background = css; i.style.color = css; dots.appendChild(i); }
   const nm = document.createElement('b'); nm.textContent = t.name;
   const ds = document.createElement('small'); ds.textContent = t.desc || '';
@@ -1072,6 +1103,7 @@ function buildPanel() {
   chips('o-shape', SHAPES, 'shape', () => initSim());
   chips('o-mode', MODES, 'mode', () => initSim());
   swatches('o-scolor', SCOL_SW, 'scolor', () => {});
+  swatches('o-ccolor', SCOL_SW, 'ccolor', () => {});
   chips('o-hg', HGM, 'hg', k => {
     if (k !== 'off') { C.clock = 1; if (C.fluid !== 'arena') { C.fluid = 'arena'; C.color = 'arena'; } save(); drawStatic(); }
     initSim();
@@ -1100,14 +1132,21 @@ function buildPanel() {
   $('g-clock').classList.toggle('dim', !C.clock);
   $('t-c24').classList.toggle('dim', !C.clock);
 }
-gear.classList.toggle('hide', !C.gear); $('pen').classList.toggle('hide', !C.gear);
+gear.classList.toggle('hide', !C.gear || WP); $('pen').classList.toggle('hide', !C.gear || WP);
 
 // ================= Aviso =================
 let hintTimer;
 function hideHint() { $('hint').classList.add('off'); }
-if (Q.has('nohint')) hideHint(); else hintTimer = setTimeout(hideHint, 5000);
+if (Q.has('nohint') || WP) hideHint(); else hintTimer = setTimeout(hideHint, 5000);
+if (WP) { gear.classList.add('hide'); $('pen').classList.add('hide'); }
+const APP = typeof window.FluidoApp !== 'undefined';
+if (APP) {
+  $('app-acts').style.display = ''; $('app-note').style.display = '';
+  $('b-wall').addEventListener('click', () => { try { window.FluidoApp.setWallpaper(); } catch (e) {} });
+}
+snapshotStore();
 setTimeout(() => {
-  if (sensorOK) return;
+  if (sensorOK || WP) return;
   const el = $('hint'); el.textContent = 'Sin acceso al sensor de inclinación aquí — ábrelo en Chrome (https)';
   el.classList.remove('off'); clearTimeout(hintTimer); setTimeout(hideHint, 7000);
 }, 1500);
