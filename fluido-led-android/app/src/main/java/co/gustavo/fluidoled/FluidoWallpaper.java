@@ -140,8 +140,8 @@ public class FluidoWallpaper extends WallpaperService {
 
         @Override public void onAccuracyChanged(Sensor s, int a) {}
 
-        @Override
         private long downT; private float downX, downY; private boolean downOnFigure;
+        @Override
         public void onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
