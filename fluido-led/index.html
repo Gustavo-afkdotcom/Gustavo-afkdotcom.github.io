@@ -131,6 +131,10 @@
   <div class="sl"><span>Sensibilidad</span><input id="s-asens" type="range" min="20" max="200" step="10"><span id="v-asens"></span></div>
   <div class="note">El fluido salta con los golpes graves de la música. El micrófono se pide cada vez que abres la página.</div>
 
+  <h2>Toques en la parte trasera</h2>
+  <div class="sl"><span>Sensibilidad</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
+  <div class="note">Solo en el fondo de pantalla, con una figura activa. Dos o más toques atrás a ritmo de un segundo: la figura se vuelve un péndulo. Tres o más toques rápidos: se vuelve un pez que nada en círculos; pon el dedo en otro lugar de la pantalla y te persigue.</div>
+
   <h2>Pantalla</h2>
   <div class="row"><button class="chip" id="t-gear">Mostrar botones ⚙ y ✎</button></div>
   <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
@@ -187,7 +191,7 @@ const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
@@ -1141,6 +1145,7 @@ function buildPanel() {
   slider('size', v => v + '%', initSim);
   slider('csize', v => v + '%', () => buildClock(true));
   slider('asens', v => v + '%');
+  slider('tsens', v => v + '%');
   toggle('t-off', 'off', drawStatic);
   toggle('t-clock', 'clock', () => initSim());
   toggle('t-c24', 'c24', () => buildClock(true));

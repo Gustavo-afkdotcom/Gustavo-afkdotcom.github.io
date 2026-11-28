@@ -5,7 +5,7 @@ public final class Cfg {
     public String fluid = "agua", color = "cian", color2 = "ambar", led = "redondo";
     public String shape = "ninguna", mode = "flota", scolor = "blanco", ccolor = "blanco", hg = "off";
     public int mix = 0, off = 1, glow = 45, cols = 34, rows = 0, fill = 55, grav = 100;
-    public int nshapes = 1, size = 30, clock = 0, c24 = 1, csize = 70, flow = 8, fast = 0;
+    public int nshapes = 1, size = 30, clock = 0, c24 = 1, csize = 70, flow = 8, fast = 0, tsens = 100;
 
     /** Dibujo del usuario: celdas por LED en una grilla drawC x drawR (null = sin dibujo). */
     public byte[] draw; public int drawC, drawR;

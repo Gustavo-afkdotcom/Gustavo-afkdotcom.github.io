@@ -88,6 +88,14 @@ public final class Sim {
     // dibujo
     byte[] drG; float[] drD; boolean drAny;
 
+    // criatura: la primera figura se vuelve péndulo o pez con toques en la parte trasera
+    static final int IDLE = 0, PENDULO = 1, PEZ = 2;
+    int creature = IDLE; float morph = 0;               // morph: 0 = figura original, 1 = pez
+    float pivX, pivY, pLen, pDirX, pDirY, pAmp, pTime, pHalf = 1f;
+    float heading, wag;
+    final long[] taps = new long[6]; int nTaps = 0;
+    public float flash = 0;                             // destello al detectar un toque (para el resplandor)
+
     // reloj de arena
     int nFull; float hgAdd, hgRem; boolean draining; float hgOcc; int hgOccCells, hgAvail = 1;
 
@@ -151,6 +159,7 @@ public final class Sim {
         gridCols = (int) Math.ceil(WW / H) + 1; gridRows = (int) Math.ceil(WH / H) + 1;
         cellStart = new int[gridCols * gridRows + 1]; cellCount = new int[gridCols * gridRows];
         hgAdd = hgRem = 0; draining = false; fullLevel = 0;
+        creature = IDLE; morph = 0; nTaps = 0;
     }
 
     float shapeAreaK() {
@@ -206,7 +215,24 @@ public final class Sim {
     }
     float sdfBody(Body b, float x, float y) {
         float dx = x - b.x, dy = y - b.y, c = (float) Math.cos(-b.a), s = (float) Math.sin(-b.a);
-        return sdfLocal(dx * c - dy * s, dx * s + dy * c, BS);
+        float lx = dx * c - dy * s, ly = dx * s + dy * c;
+        float d = sdfLocal(lx, ly, BS);
+        if (morph > 0 && b == creatureBody()) d += (sdfFish(lx, ly, BS) - d) * morph;   // la figura se deforma en pez
+        return d;
+    }
+    Body creatureBody() { return bodies.length > 0 && !isContainer() ? bodies[0] : null; }
+    boolean isCreature(Body b) { return creature != IDLE && b == creatureBody(); }
+
+    /** Pez mirando hacia +x: cuerpo ovalado que ondula y una cola que se mueve de lado a lado. */
+    float sdfFish(float x, float y, float s) {
+        float yb = y - .12f * s * (float) Math.sin(wag - x / s * 1.3f) * (x < 0 ? 1f : .35f);
+        float a = s, bb = .58f * s;
+        float dBody = (hypot(x / a, yb / bb) - 1) * Math.min(a, bb);
+        float jx = -.82f * s, phi = .6f * (float) Math.sin(wag);
+        float tx0 = x - jx, c = (float) Math.cos(-phi), sn = (float) Math.sin(-phi);
+        float tx = tx0 * c - yb * sn, ty = tx0 * sn + yb * c, lt = .85f * s;
+        float dTail = Math.max(Math.max(Math.abs(ty) - (-tx) * (.6f * s / lt), tx), -tx - lt) * .8f;
+        return Math.min(dBody, dTail);
     }
     float sdfShapes(float x, float y) { float d = 1e9f; for (Body b : bodies) { float v = sdfBody(b, x, y); if (v < d) d = v; } return d; }
 
@@ -379,6 +405,7 @@ public final class Sim {
         }
         boolean dyn = isDynamic();
         for (Body b : bodies) {
+            if (isCreature(b) && !b.drag) { creatureStep(b, dt); continue; }
             if (b.drag) {
                 float dx = (b.tx - b.x) * .35f, dy = (b.ty - b.y) * .35f, m = hypot(dx, dy);
                 if (m > 3) { dx *= 3 / m; dy *= 3 / m; }
@@ -396,7 +423,7 @@ public final class Sim {
                 float dx = Bb.x - A.x, dy = Bb.y - A.y, d = hypot(dx, dy); if (d == 0) d = .01f;
                 if (d >= minD) continue;
                 dx /= d; dy /= d; float pen = minD - d;
-                int fa = A.drag ? 0 : 1, fb = Bb.drag ? 0 : 1, sum = fa + fb; if (sum == 0) continue;
+                int fa = A.drag || isCreature(A) ? 0 : 1, fb = Bb.drag || isCreature(Bb) ? 0 : 1, sum = fa + fb; if (sum == 0) continue;
                 A.x -= dx * pen * fa / sum; A.y -= dy * pen * fa / sum; Bb.x += dx * pen * fb / sum; Bb.y += dy * pen * fb / sum;
                 float rv = (Bb.vx - A.vx) * dx + (Bb.vy - A.vy) * dy;
                 if (rv < 0) {
@@ -471,7 +498,7 @@ public final class Sim {
                     float ny = sdfBody(b, px[i], py[i] + e) - sdfBody(b, px[i], py[i] - e);
                     float nl = hypot(nx, ny); if (nl == 0) nl = 1; nx /= nl; ny /= nl;
                     if (pen > 12) pen = 12;
-                    boolean moves = dyn && !b.drag; float sp = moves ? share : 0;
+                    boolean moves = dyn && !b.drag && !isCreature(b); float sp = moves ? share : 0;
                     px[i] += nx * pen * (1 - sp); py[i] += ny * pen * (1 - sp);
                     if (moves) {
                         float fx = -nx * pen * sp, fy = -ny * pen * sp;
@@ -479,7 +506,7 @@ public final class Sim {
                     }
                 }
             }
-            if (dyn) for (Body b : bodies) if (!b.drag) {
+            if (dyn) for (Body b : bodies) if (!b.drag && !isCreature(b)) {
                 b.x += b.dx; b.y += b.dy; b.vx += b.dx / dt * .5f; b.vy += b.dy / dt * .5f;
                 b.w += b.da * .5f; if (b.w > .15f) b.w = .15f; else if (b.w < -.15f) b.w = -.15f;
             }
@@ -505,6 +532,73 @@ public final class Sim {
             if (sp > 64) { float f = 8 / (float) Math.sqrt(sp); nvx *= f; nvy *= f; }
             vx[i] = nvx; vy[i] = nvy;
         }
+    }
+
+    // ---------------- criatura ----------------
+    /** Un toque en la parte trasera. Ritmo de ~1 s: péndulo. Varios seguidos y rápidos: pez. */
+    public synchronized void tap(long tMs) {
+        flash = 1;
+        if (nTaps == taps.length) { System.arraycopy(taps, 1, taps, 0, taps.length - 1); nTaps--; }
+        taps[nTaps++] = tMs;
+        Body b = creatureBody();
+        if (b == null) return;
+        int n = nTaps;
+        if (n >= 3 && taps[n - 1] - taps[n - 2] < 450 && taps[n - 2] - taps[n - 3] < 450) {
+            if (creature != PEZ) { creature = PEZ; heading = b.vx != 0 || b.vy != 0 ? (float) Math.atan2(b.vy, b.vx) : rnd.nextFloat() * 6.283f; b.a = heading; }
+            nTaps = 0;
+        } else if (n >= 2) {
+            long iv = taps[n - 1] - taps[n - 2];
+            if (iv >= 600 && iv <= 1600) startPendulum(b, iv / 1000f);
+        }
+    }
+    void startPendulum(Body b, float halfT) {
+        if (creature != PENDULO) {
+            float gm = hypot(gx, gy); pDirX = gm > 0 ? gx / gm : 0; pDirY = gm > 0 ? gy / gm : 1;
+            pLen = Math.max(BS * 1.6f, Math.min(WH * .16f, (b.y - pDirY * 0) - 4));
+            pivX = b.x - pDirX * pLen; pivY = b.y - pDirY * pLen;
+            if (pivY < 2) { pivY = 2; pLen = Math.max(BS, b.y - pivY); }
+            pTime = 0; pAmp = 0; b.a = 0;
+        }
+        pHalf = Math.max(.5f, Math.min(1.6f, halfT));
+        pAmp = Math.min(.8f, pAmp + .4f);
+        creature = PENDULO;
+    }
+    void creatureStep(Body b, float dt) {
+        float sec = dt / 60f;
+        if (creature == PENDULO) {
+            morph = Math.max(0, morph - sec / .8f);
+            pTime += sec;
+            float th = pAmp * (float) Math.sin(Math.PI * pTime / pHalf);
+            float c = (float) Math.cos(th), s = (float) Math.sin(th);
+            float dx = pDirX * c - pDirY * s, dy = pDirX * s + pDirY * c;
+            float nx = pivX + dx * pLen, ny = pivY + dy * pLen;
+            b.vx = (nx - b.x) / dt; b.vy = (ny - b.y) / dt; b.x = nx; b.y = ny;
+            b.a = th;
+            pAmp *= (float) Math.exp(-sec / 20f);
+            if (pAmp < .02f) { creature = IDLE; b.vx = b.vy = 0; b.a = 0; }
+            return;
+        }
+        // pez
+        morph = Math.min(1, morph + sec / .8f);
+        float scale = WW / 300f;
+        boolean chase = touching;
+        float spd = (chase ? 1.7f : .9f) * scale, desired;
+        if (chase) {
+            float ang = (float) Math.atan2(ty0 - b.y, tx0 - b.x), dist = hypot(tx0 - b.x, ty0 - b.y);
+            desired = dist < BS * 2.2f ? ang + 1.5708f : ang;            // al alcanzar el dedo, nada en círculos a su alrededor
+        } else {
+            desired = heading + spd / (WW * .2f) * dt;                   // nada en círculos
+        }
+        float lx = b.x + (float) Math.cos(heading) * BS * 3, ly = b.y + (float) Math.sin(heading) * BS * 3, m = BS * 1.3f;
+        if (lx < m || lx > WW - m || ly < m || ly > WH - m) desired = (float) Math.atan2(WH / 2 - b.y, WW / 2 - b.x);
+        float diff = desired - heading;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        float maxT = (chase ? .08f : .05f) * dt;
+        heading += Math.max(-maxT, Math.min(maxT, diff));
+        b.vx = (float) Math.cos(heading) * spd; b.vy = (float) Math.sin(heading) * spd;
+        b.x += b.vx * dt; b.y += b.vy * dt; b.a = heading; b.w = 0;
+        wag += dt * (chase ? .45f : .28f);
     }
 
     // ---------------- reloj de arena ----------------
@@ -610,6 +704,7 @@ public final class Sim {
         while (acc >= 1 && steps < 3) { for (int s = 0; s < SUB; s++) step(1f / SUB); acc -= 1; steps++; }
         if (steps == 3) acc = 0;
         if (touching) stir(tx0, ty0, 0, 0);
+        flash *= .85f;
         rasterize();
     }
 
@@ -703,6 +798,12 @@ public final class Sim {
                 else if (cont) { float a = Math.abs(sd); if (a < edge) sb = .55f * (1 - a / edge * .5f); }
                 else if (sd < 0) { sb = sd > -edge ? 1 : .8f; solid = true; }
                 if (solid || sb > b) { int[] K = sd < -1.5e6f ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb; }
+            }
+            if (creature == PENDULO && bodies.length > 0 && b < .5f && shp[id] > 0) {     // la cuerda del péndulo
+                Body cb = creatureBody();
+                float wx = (x + .5f) * lw, wy = (y + .5f) * lh, sx = cb.x - pivX, sy = cb.y - pivY, l2 = sx * sx + sy * sy;
+                float t = l2 > 0 ? Math.max(0, Math.min(1, ((wx - pivX) * sx + (wy - pivY) * sy) / l2)) : 0;
+                if (hypot(wx - pivX - sx * t, wy - pivY - sy * t) < Math.max(lw, lh) * .5f) { r = SC[0]; g = SC[1]; bl = SC[2]; b = .5f; }
             }
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
             if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }

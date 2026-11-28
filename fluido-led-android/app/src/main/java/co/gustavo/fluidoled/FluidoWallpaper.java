@@ -27,6 +27,7 @@ public class FluidoWallpaper extends WallpaperService {
             SharedPreferences.OnSharedPreferenceChangeListener {
         private final Sim sim = new Sim();
         private final LedRenderer renderer = new LedRenderer();
+        private final TapDetector taps = new TapDetector();
         private HandlerThread thread;
         private Handler handler;
         private SensorManager sensors;
@@ -66,7 +67,7 @@ public class FluidoWallpaper extends WallpaperService {
                 if (g == null) g = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                 if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
                 Sensor la = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
-                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_GAME);
+                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_FASTEST);   // rápido: los toques atrás duran pocos milisegundos
                 startLoop();
             } else {
                 sensors.unregisterListener(this);
@@ -89,6 +90,7 @@ public class FluidoWallpaper extends WallpaperService {
                 cfg = Store.load(FluidoWallpaper.this);
                 sim.configure(cfg, width, height);
                 renderer.prepare(width, height, sim.cols, sim.rows, cfg.led, cfg.off != 0, sim.offColor());
+                taps.sens = cfg.tsens / 100f;
             }
             long now = SystemClock.uptimeMillis();
             float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
@@ -97,7 +99,7 @@ public class FluidoWallpaper extends WallpaperService {
             Canvas c = null;
             try {
                 c = holder.getSurface().lockHardwareCanvas();
-                if (c != null) renderer.draw(c, sim.pixels, cfg.glow);
+                if (c != null) renderer.draw(c, sim.pixels, Math.min(100, cfg.glow + (int) (sim.flash * 35)));
             } catch (Exception ignored) {
             } finally {
                 if (c != null) try { holder.getSurface().unlockCanvasAndPost(c); } catch (Exception ignored) {}
@@ -122,6 +124,7 @@ public class FluidoWallpaper extends WallpaperService {
             }
             if (e.sensor.getType() == Sensor.TYPE_LINEAR_ACCELERATION) {
                 long now = SystemClock.uptimeMillis();
+                if (taps.feed(e.values[0], e.values[1], e.values[2], now)) { sim.tap(now); return; }
                 if (Math.hypot(x, y) > 6 && now - lastShake > 120) { lastShake = now; sim.shake(x, y); }
             } else {
                 sim.setGravity(x, y);

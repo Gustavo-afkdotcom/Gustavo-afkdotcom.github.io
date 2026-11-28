@@ -43,6 +43,7 @@ final class Store {
                 c.c24 = o.optInt("c24", c.c24);
                 c.csize = o.optInt("csize", c.csize);
                 c.flow = o.optInt("flow", c.flow);
+                c.tsens = o.optInt("tsens", c.tsens);
             }
         } catch (Exception ignored) {}
         try {
