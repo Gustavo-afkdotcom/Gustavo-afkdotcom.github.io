@@ -81,6 +81,14 @@
     <div class="note">Los números son sólidos: el fluido choca con ellos.</div>
   </div>
 
+  <h2>Reloj de arena</h2>
+  <div class="row" id="o-hg"></div>
+  <div id="g-hg">
+    <div class="sl"><span>Hilo de arena</span><input id="s-flow" type="range" min="0" max="40" step="1"><span id="v-flow"></span></div>
+    <div class="row" style="margin-top:6px"><button class="chip" id="t-fast">Vista rápida: un día en 2 min</button></div>
+    <div class="note">La cantidad de arena marca la hora del día y reemplaza el control de cantidad. Al elegirlo se activan la arena y el reloj; puedes cambiarlos después.</div>
+  </div>
+
   <h3>Color de figuras y reloj</h3><div class="row" id="o-scolor"></div>
 
   <h2>Sonido</h2>
@@ -125,11 +133,12 @@ const SWATCH = {cian:'#00beff',ambar:'#ff7800',verde:'#28ff5a',magenta:'#ff28aa'
 const LEDS = {redondo:'Redondo', cuadrado:'Cuadrado', pixel:'Píxel'};
 const SHAPES = {ninguna:'Ninguna', circulo:'Círculo', cuadro:'Cuadrado', corazon:'Corazón', estrella:'Estrella', triangulo:'Triángulo', anillo:'Anillo'};
 const MODES = {flota:'Flota', hunde:'Se hunde', fijo:'Obstáculo fijo', recipiente:'Recipiente (fluido adentro)'};
+const HGM = {off:'Apagado', llenar:'Se llena (lleno a las 12 am)', vaciar:'Se vacía (vacío a las 12 am)'};
 const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, asens:100, gear:1};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, asens:100, gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) Object.assign(C, sv); } catch (e) {}
@@ -139,9 +148,9 @@ if (Q.has('p')) C.color = Q.get('p');
 for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
 if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color]) C.color = DEF.color; if (!PALS[C.color2]) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
-if (!MODES[C.mode]) C.mode = DEF.mode; if (!(C.scolor in SCOLORS)) C.scolor = DEF.scolor;
+if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS)) C.scolor = DEF.scolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
-function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(C)); } catch (e) {} }
+function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(Object.assign({}, C, {fast:0}))); } catch (e) {} }
 
 // ================= Canvas =================
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -150,11 +159,12 @@ const [small, sctx] = mk(), [layer, lctx] = mk(), [offGrid, octx] = mk(), [mask,
 let W, H, DPR, cols, rows, cw, ch, img;
 
 // ================= Simulación =================
-const WW = 300; let WH = 600;
+let WW = 300, WH = 600;
 const h = 13, GMAG = 0.32, SUB = 2, PR = 2.2, SPACING = 6.2;
-const LIGHT_G = .55, LIGHT_M = .7;           // segundo fluido: más liviano
+const LIGHT_G = .55, LIGHT_M = .7, CAP = 3600;           // segundo fluido: más liviano
 let N = 0, px, py, vx, vy, ox_, oy_, avx, avy, T;
 let gx = 0, gy = GMAG, sgx = 0, sgy = GMAG;
+let NFULL = 0, hgAdd = 0, hgRem = 0, draining = false, hgOcc = 0, hgOccCells = 0, hgAvail = 1;
 let gridCols, gridRows, cellStart, cellCount, cellIdx, pCell;
 let F = FLUIDS[C.fluid];
 
@@ -206,8 +216,13 @@ const FONT = {
   ':':['0','0','1','0','1','0','0'],
 };
 const CK = {on:false, res:3, gw:0, gh:0, d:null, key:''};
+let fastStart = Date.now(), fastT0 = performance.now();
+const FAST = 720;   // un día en 120 s
+function nowT() { return C.fast ? new Date(fastStart + (performance.now() - fastT0) * FAST) : new Date(); }
+function dayFrac() { const d = nowT(); return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400; }
+function hgFrac() { const f = dayFrac(); return C.hg === 'llenar' ? f : 1 - f; }
 function clockText() {
-  const t = new Date(); let hh = t.getHours(); const mm = t.getMinutes();
+  const t = nowT(); let hh = t.getHours(); const mm = t.getMinutes();
   if (!C.c24) { hh = hh % 12; if (hh === 0) hh = 12; }
   return (C.c24 ? String(hh).padStart(2, '0') : String(hh)) + ':' + String(mm).padStart(2, '0');
 }
@@ -259,6 +274,7 @@ function sdfClock(x, y) {
 
 function initSim() {
   F = FLUIDS[C.fluid];
+  WW = C.hg !== 'off' ? 165 : 300;   // reloj de arena: granos más grandes para llenar la pantalla
   WH = WW * H / W;
   buildClock(true);
   const nb = hasShapes() ? C.nshapes : 0;
@@ -270,11 +286,13 @@ function initSim() {
   const shapeArea = nb ? SHAPE_AREA[C.shape] * BS * BS : 0;
   const per = SPACING * SPACING * 1.6;
   const fillA = isContainer() ? shapeArea * nb * C.fill / 100 * 1.25 : WW * WH * C.fill / 100;
-  const want = Math.min(3200, Math.max(60, Math.round(fillA / per)));
+  const hgOn = C.hg !== 'off';
+  NFULL = Math.min(CAP, Math.round(WW * WH * .9 / 21));
+  const want = hgOn ? Math.min(CAP, Math.round(NFULL * hgFrac())) : Math.min(3200, Math.max(60, Math.round(fillA / per)));
   const n0 = want / Math.max(1, fillA);
   BM = Math.max(5, shapeArea * n0 * (C.mode === 'hunde' ? 2.2 : .45));
-  px = new Float32Array(want); py = new Float32Array(want); vx = new Float32Array(want); vy = new Float32Array(want);
-  ox_ = new Float32Array(want); oy_ = new Float32Array(want); avx = new Float32Array(want); avy = new Float32Array(want); T = new Uint8Array(want);
+  px = new Float32Array(CAP); py = new Float32Array(CAP); vx = new Float32Array(CAP); vy = new Float32Array(CAP);
+  ox_ = new Float32Array(CAP); oy_ = new Float32Array(CAP); avx = new Float32Array(CAP); avy = new Float32Array(CAP); T = new Uint8Array(CAP);
   const nLight = Math.round(want * C.mix / 100);
   let n = 0;
   const up = F.g < 0;
@@ -292,7 +310,8 @@ function initSim() {
   for (let i = 0; i < N; i++) T[i] = i >= N - Math.round(N * C.mix / 100) ? 1 : 0;
   gridCols = Math.ceil(WW / h) + 1; gridRows = Math.ceil(WH / h) + 1;
   cellStart = new Int32Array(gridCols * gridRows + 1); cellCount = new Int32Array(gridCols * gridRows);
-  cellIdx = new Int32Array(N); pCell = new Int32Array(N);
+  cellIdx = new Int32Array(CAP); pCell = new Int32Array(CAP);
+  hgAdd = hgRem = 0; draining = false;
   fullLevel = 0;
 }
 
@@ -459,6 +478,55 @@ function step(dt) {
   }
 }
 
+// ================= Reloj de arena =================
+function removeAt(i) {
+  const l = --N;
+  if (i !== l) { px[i] = px[l]; py[i] = py[l]; vx[i] = vx[l]; vy[i] = vy[l]; ox_[i] = ox_[l]; oy_[i] = oy_[l]; T[i] = T[l]; }
+}
+function spawn(width) {
+  if (N >= CAP) return false;
+  for (let tries = 0; tries < 6; tries++) {
+    const x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (Math.random() - .5) * width)), y = PR + 1 + Math.random() * 4;
+    if (CK.on && sdfClock(x, y) < PR * 2) continue;
+    if (bodies.length && (isContainer() ? sdfShapes(x, y) > -PR : sdfShapes(x, y) < PR * 2)) continue;
+    px[N] = ox_[N] = x; py[N] = oy_[N] = y; vx[N] = (Math.random() - .5) * .3; vy[N] = .6;
+    T[N] = C.mix > 0 && Math.random() < C.mix / 100 ? 1 : 0; N++; return true;
+  }
+  return false;
+}
+function removeBottom() {     // quitar el grano más "abajo" según la gravedad (invisible)
+  let best = -1, bp = -1e9;
+  for (let i = 0; i < N; i++) { const p = px[i] * gx + py[i] * gy; if (p > bp) { bp = p; best = i; } }
+  if (best >= 0) removeAt(best);
+}
+function drainHole(count, hw) {  // quitar granos que pasan por el hueco del centro inferior
+  let removed = 0;
+  for (let i = N - 1; i >= 0 && removed < count; i--)
+    if (py[i] > WH - PR - 3 && Math.abs(px[i] - WW / 2) < hw) { removeAt(i); removed++; }
+  return removed;
+}
+function hourglassTick() {
+  if (C.hg === 'off') return;
+  // se controla por la fracción de pantalla ocupada (medida en los LEDs), no por el número de granos
+  const ppc = hgOccCells > 15 ? N / hgOccCells : 1.2;
+  const tgt = Math.max(0, Math.min(CAP, Math.round(N + (hgFrac() - hgOcc) * hgAvail * ppc)));
+  const diff = tgt - N, base = C.flow / 60;
+  if (diff < -150) draining = true; else if (diff > -10) draining = false;
+  // agregar desde arriba: hilo constante + corrección
+  hgAdd += base + Math.max(0, diff) * .02;
+  let add = Math.min(25, Math.floor(hgAdd)); hgAdd -= add; if (hgAdd > 30) hgAdd = 30;
+  const width = diff > 120 ? Math.min(WW, 8 + diff * .4) : 8;
+  while (add-- > 0) spawn(width);
+  // quitar: lo mismo que entra + corrección
+  hgRem += base + Math.max(0, N - tgt) * .02;
+  let rem = Math.min(25, Math.floor(hgRem)); if (rem <= 0) return;
+  if (C.hg === 'vaciar' || draining) {
+    const got = drainHole(rem, draining ? 30 : 9);
+    hgRem -= got; if (hgRem > 40) hgRem = 40;
+    if (got < rem && N > tgt + 40) { for (let k = got; k < rem; k++) removeBottom(); hgRem -= rem - got; }
+  } else { for (let k = 0; k < rem; k++) removeBottom(); hgRem -= rem; }
+}
+
 // ================= Sensor =================
 let sensorOK = false, lastShake = 0;
 function onMotion(e) {
@@ -622,7 +690,7 @@ function fluidColor(P, v, f, x, y, hueOff) {
 function rasterize() {
   const n = cols * rows; dens.fill(0); dens2.fill(0); spd.fill(0);
   const lw = WW / cols, lh = WH / rows;
-  const R = Math.max(SPACING * 1.5, .8 * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh, mixOn = C.mix > 0;
+  const R = Math.max(h * .55, .8 * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh, mixOn = C.mix > 0;
   for (let i = 0; i < N; i++) {
     const lx = px[i] / lw - .5, ly = py[i] / lh - .5, v = Math.abs(vx[i]) + Math.abs(vy[i]), light = mixOn && T[i];
     const x0 = Math.max(0, Math.ceil(lx - rx)), x1 = Math.min(cols - 1, Math.floor(lx + rx));
@@ -651,9 +719,11 @@ function rasterize() {
   const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
   const SC = SCOLORS[C.scolor] || (P.rainbow ? WHITE : P.mid), edge = Math.max(lw, lh) * .6;
   const pulse = AU.pulse * .35, HI = P.rainbow ? WHITE : P.hi;
+  let avail = 0, occ = 0;
   for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
     const v = dens[id] / fl;
     let b = (v - .22) / .45; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
+    const gr = (dens[id] - .3) / .5; if (gr > 0) { const gb = Math.min(1, gr) * .75; if (gb > b) b = gb; }  // granos sueltos visibles
     const sv = dens[id] > .01 ? spd[id] / dens[id] : 0;
     const f = Math.min(1, Math.max(0, (sv - 1.2) / 4 * foamK + pulse));
     let col = fluidColor(P, v, f, x, y, 0), r = col[0], g = col[1], bl = col[2];
@@ -662,6 +732,7 @@ function rasterize() {
       col = fluidColor(P2, v, f, x, y, .5);
       r += (col[0] - r) * mm; g += (col[1] - g) * mm; bl += (col[2] - bl) * mm;
     }
+    const fluidB = b;
     const nbid = id + off;
     if (b > .3 && foamK > 0 && nbid >= 0 && nbid < n && dens[nbid] / fl < .22) { r += (HI[0] - r) * .35; g += (HI[1] - g) * .35; bl += (HI[2] - bl) * .35; }
     if (hasB || hasC) {
@@ -673,7 +744,9 @@ function rasterize() {
       if (sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
     }
     const o = id * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = b * 255;
+    if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5) occ++; }
   }
+  hgAvail = avail; hgOccCells = occ; hgOcc = avail ? occ / avail : 0;
   sctx.putImageData(img, 0, 0);
 }
 
@@ -700,6 +773,7 @@ function frame(now) {
   const gs = C.grav / 100;
   gx += (sgx * gs - gx) * .35; gy += (sgy * gs - gy) * .35;
   audioTick(now);
+  hourglassTick();
   let steps = 0;
   while (acc >= 1 && steps < 3) { for (let s = 0; s < SUB; s++) step(1 / SUB); acc -= 1; steps++; }
   if (steps === 3) acc = 0;
@@ -764,6 +838,14 @@ function buildPanel() {
   chips('o-shape', SHAPES, 'shape', () => initSim());
   chips('o-mode', MODES, 'mode', () => initSim());
   swatches('o-scolor', SCOL_SW, 'scolor', () => {});
+  chips('o-hg', HGM, 'hg', k => {
+    if (k !== 'off') { C.clock = 1; if (C.fluid !== 'arena') { C.fluid = 'arena'; C.color = 'arena'; } save(); drawStatic(); }
+    initSim();
+  });
+  slider('flow', v => v + '/s');
+  toggle('t-fast', 'fast', () => { fastStart = Date.now(); fastT0 = performance.now(); buildClock(true); initSim(); });
+  $('g-hg').classList.toggle('dim', C.hg === 'off');
+  $('s-fill').disabled = C.hg !== 'off'; $('s-fill').parentNode.classList.toggle('dim', C.hg !== 'off');
   slider('mix', v => v === 0 ? 'no' : v + '%', initSim);
   slider('cols', v => v, resize);
   slider('rows', v => v === 0 ? 'auto' : v, resize);
