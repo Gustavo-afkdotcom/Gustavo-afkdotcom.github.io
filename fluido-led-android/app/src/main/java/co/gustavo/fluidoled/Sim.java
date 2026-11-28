@@ -1,0 +1,714 @@
+package co.gustavo.fluidoled;
+
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * Simulación del fluido y cálculo de los colores de cada LED.
+ * Java puro (sin Android) para poder probarla fuera del teléfono. Es un port de index.html.
+ */
+public final class Sim {
+    // ---------------- catálogos ----------------
+    static final class Fluid {
+        final float g, rest, k, kn, visc, minP, damp, foam;
+        Fluid(float g, float rest, float k, float kn, float visc, float minP, float damp, float foam) {
+            this.g = g; this.rest = rest; this.k = k; this.kn = kn; this.visc = visc; this.minP = minP; this.damp = damp; this.foam = foam;
+        }
+    }
+    static final Map<String, Fluid> FLUIDS = new HashMap<>();
+    static {
+        FLUIDS.put("agua", new Fluid(1f, 1.6f, .06f, .12f, .03f, -1e9f, .999f, 1f));
+        FLUIDS.put("miel", new Fluid(.9f, 1.8f, .05f, .10f, .45f, -1e9f, .995f, .3f));
+        FLUIDS.put("mercurio", new Fluid(1.2f, 2.3f, .08f, .12f, .06f, -1e9f, .999f, .8f));
+        FLUIDS.put("slime", new Fluid(.9f, 2.2f, .06f, .10f, .65f, -1e9f, .995f, .2f));
+        FLUIDS.put("arena", new Fluid(1f, 1.4f, .08f, .16f, .55f, 0f, .98f, 0f));
+        FLUIDS.put("gas", new Fluid(-.35f, 1.0f, .03f, .06f, .15f, 0f, .985f, .5f));
+    }
+
+    static final class Pal {
+        final int[] deep, mid, hi, off; final boolean rainbow;
+        Pal(int[] deep, int[] mid, int[] hi, int[] off, boolean rainbow) { this.deep = deep; this.mid = mid; this.hi = hi; this.off = off; this.rainbow = rainbow; }
+    }
+    static int[] rgb(int r, int g, int b) { return new int[]{r, g, b}; }
+    static final Map<String, Pal> PALS = new HashMap<>();
+    static {
+        PALS.put("cian", new Pal(rgb(0, 60, 140), rgb(0, 190, 255), rgb(220, 255, 255), rgb(18, 26, 34), false));
+        PALS.put("ambar", new Pal(rgb(120, 30, 0), rgb(255, 120, 0), rgb(255, 235, 170), rgb(30, 20, 14), false));
+        PALS.put("verde", new Pal(rgb(0, 70, 20), rgb(40, 255, 90), rgb(220, 255, 220), rgb(14, 28, 18), false));
+        PALS.put("magenta", new Pal(rgb(80, 0, 110), rgb(255, 40, 170), rgb(255, 220, 250), rgb(30, 16, 30), false));
+        PALS.put("lava", new Pal(rgb(110, 0, 0), rgb(255, 60, 0), rgb(255, 240, 120), rgb(30, 14, 12), false));
+        PALS.put("plata", new Pal(rgb(50, 58, 70), rgb(170, 182, 196), rgb(255, 255, 255), rgb(22, 24, 28), false));
+        PALS.put("arena", new Pal(rgb(110, 60, 15), rgb(230, 175, 85), rgb(255, 240, 200), rgb(28, 22, 16), false));
+        PALS.put("blanco", new Pal(rgb(90, 80, 60), rgb(255, 236, 200), rgb(255, 255, 255), rgb(24, 22, 20), false));
+        PALS.put("arcoiris", new Pal(rgb(0, 0, 0), rgb(0, 0, 0), rgb(255, 255, 255), rgb(22, 22, 26), true));
+    }
+    static final Map<String, int[]> SCOLORS = new HashMap<>();
+    static {
+        SCOLORS.put("blanco", rgb(255, 255, 255)); SCOLORS.put("naranja", rgb(255, 122, 26)); SCOLORS.put("rojo", rgb(255, 40, 60));
+    }
+    static boolean isHex(String v) { return v != null && v.matches("#[0-9a-fA-F]{6}"); }
+    static int[] hexRgb(String v) { return rgb(Integer.parseInt(v.substring(1, 3), 16), Integer.parseInt(v.substring(3, 5), 16), Integer.parseInt(v.substring(5, 7), 16)); }
+    static Pal getPal(String k) {
+        Pal p = PALS.get(k);
+        if (p != null) return p;
+        int[] c = isHex(k) ? hexRgb(k) : rgb(0, 190, 255);
+        int[] deep = rgb(Math.round(c[0] * .32f), Math.round(c[1] * .32f), Math.round(c[2] * .32f));
+        int[] hi = rgb(Math.round(c[0] + (255 - c[0]) * .72f), Math.round(c[1] + (255 - c[1]) * .72f), Math.round(c[2] + (255 - c[2]) * .72f));
+        int[] off = rgb(Math.round(c[0] * .09f + 10), Math.round(c[1] * .09f + 10), Math.round(c[2] * .09f + 10));
+        return new Pal(deep, c, hi, off, false);
+    }
+
+    // ---------------- estado ----------------
+    static final float H = 13f, GMAG = .32f, PR = 2.2f, SPACING = 6.2f, LIGHT_G = .55f, LIGHT_M = .7f;
+    static final int SUB = 2, CAP = 3600;
+    final Random rnd = new Random();
+    Cfg C = new Cfg();
+    Fluid F;
+    public int W = 1080, Hs = 2400;        // tamaño de la superficie en píxeles
+    public int cols, rows;
+    float WW = 300f, WH = 600f;
+    int N;
+    final float[] px = new float[CAP], py = new float[CAP], vx = new float[CAP], vy = new float[CAP];
+    final float[] ox = new float[CAP], oy = new float[CAP], avx = new float[CAP], avy = new float[CAP];
+    final byte[] T = new byte[CAP];
+    float gx = 0, gy = GMAG, sgx = 0, sgy = GMAG;
+    int gridCols, gridRows; int[] cellStart, cellCount; final int[] cellIdx = new int[CAP], pCell = new int[CAP];
+
+    // figuras
+    static final class Body { float x, y, vx, vy, a, w, tx, ty, dx, dy, da; boolean drag; }
+    Body[] bodies = new Body[0];
+    float BS = 40, BM = 1;
+
+    // reloj
+    boolean ckOn; float ckRes = 3; int ckGw, ckGh; float[] ckD; String ckKey = "";
+    long fastStart = System.currentTimeMillis(), fastT0 = System.nanoTime();
+
+    // dibujo
+    byte[] drG; float[] drD; boolean drAny;
+
+    // reloj de arena
+    int nFull; float hgAdd, hgRem; boolean draining; float hgOcc; int hgOccCells, hgAvail = 1;
+
+    // render
+    public int[] pixels;           // ARGB de cada LED (cols x rows)
+    float[] dens, dens2, spd, shp;
+    float fullLevel = 0, tClock = 0;
+
+    // ---------------- configuración ----------------
+    public synchronized void configure(Cfg c, int w, int h) {
+        C = c; W = Math.max(1, w); Hs = Math.max(1, h);
+        cols = Math.max(4, C.cols);
+        rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(Hs / ((float) W / cols)));
+        int n = cols * rows;
+        pixels = new int[n]; dens = new float[n]; dens2 = new float[n]; spd = new float[n]; shp = new float[n];
+        drawFit();
+        initSim();
+    }
+
+    boolean hasShapes() { return !"ninguna".equals(C.shape); }
+    boolean isContainer() { return hasShapes() && "recipiente".equals(C.mode); }
+    boolean isDynamic() { return hasShapes() && ("flota".equals(C.mode) || "hunde".equals(C.mode)); }
+
+    void initSim() {
+        F = FLUIDS.containsKey(C.fluid) ? FLUIDS.get(C.fluid) : FLUIDS.get("agua");
+        WW = !"off".equals(C.hg) ? 165f : 300f;
+        WH = WW * Hs / W;
+        if (drG != null) drawSDF();
+        buildClock(true);
+        int nb = hasShapes() ? Math.max(1, Math.min(4, C.nshapes)) : 0;
+        BS = C.size / 100f * WW * .5f * (nb > 1 ? ("recipiente".equals(C.mode) ? .58f : .72f) : 1f);
+        bodies = new Body[nb];
+        for (int k = 0; k < nb; k++) {
+            Body b = new Body();
+            b.x = WW * (k + 1) / (nb + 1);
+            b.y = isContainer() ? WH * (nb > 2 ? (k % 2 == 1 ? .62f : .42f) : .52f) : WH * (.36f - (k % 2) * .08f);
+            bodies[k] = b;
+        }
+        float shapeArea = nb > 0 ? shapeAreaK() * BS * BS : 0;
+        float per = SPACING * SPACING * 1.6f;
+        float fillA = isContainer() ? shapeArea * nb * C.fill / 100f * 1.25f : WW * WH * C.fill / 100f;
+        boolean hgOn = !"off".equals(C.hg);
+        nFull = Math.min(CAP, Math.round(WW * WH * .9f / 21f));
+        int want = hgOn ? Math.min(CAP, Math.round(nFull * hgFrac())) : Math.min(3200, Math.max(60, Math.round(fillA / per)));
+        float n0 = want / Math.max(1f, fillA);
+        BM = Math.max(5f, shapeArea * n0 * ("hunde".equals(C.mode) ? 2.2f : .45f));
+        int n = 0;
+        boolean up = F.g < 0;
+        for (int r = 0; n < want && r < 2000; r++) {
+            float y = up ? 4 + r * SPACING : WH - 4 - r * SPACING;
+            if (y < 2 || y > WH - 2) break;
+            for (float x = 4 + (r % 2) * SPACING / 2; x < WW - 3 && n < want; x += SPACING) {
+                if (nb > 0) { float d = sdfShapes(x, y); if (isContainer() ? d > -PR * 2 : d < PR * 2) continue; }
+                if (hasStatic() && sdfStatic(x, y) < PR * 2) continue;
+                px[n] = x + (rnd.nextFloat() - .5f) * .5f; py[n] = y; vx[n] = vy[n] = 0; n++;
+            }
+        }
+        N = n;
+        int light = Math.round(N * C.mix / 100f);
+        for (int i = 0; i < N; i++) T[i] = (byte) (i >= N - light ? 1 : 0);
+        gridCols = (int) Math.ceil(WW / H) + 1; gridRows = (int) Math.ceil(WH / H) + 1;
+        cellStart = new int[gridCols * gridRows + 1]; cellCount = new int[gridCols * gridRows];
+        hgAdd = hgRem = 0; draining = false; fullLevel = 0;
+    }
+
+    float shapeAreaK() {
+        switch (C.shape) {
+            case "circulo": return (float) Math.PI;
+            case "cuadro": return 2.96f;
+            case "anillo": return 2.14f;
+            case "corazon": return 2.4f;
+            case "estrella": return 1.15f;
+            case "triangulo": return 1.25f;
+        }
+        return 0;
+    }
+
+    // ---------------- distancias con signo ----------------
+    static float dot2(float x, float y) { return x * x + y * y; }
+    static float hypot(float x, float y) { return (float) Math.sqrt(x * x + y * y); }
+    static float sign(float v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
+
+    float sdfLocal(float x, float y, float s) {
+        switch (C.shape) {
+            case "circulo": return hypot(x, y) - s;
+            case "cuadro": {
+                float b = s * .86f, dx = Math.abs(x) - b, dy = Math.abs(y) - b;
+                return hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
+            }
+            case "anillo": return Math.abs(hypot(x, y) - s * .78f) - s * .22f;
+            case "corazon": {
+                float sc = s * 1.75f, X = Math.abs(x / sc), Y = -y / sc + .55f, d;
+                if (Y + X > 1) d = (float) Math.sqrt(dot2(X - .25f, Y - .75f)) - (float) (Math.sqrt(2) / 4);
+                else { float m = .5f * Math.max(X + Y, 0); d = (float) Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * sign(X - Y); }
+                return d * sc;
+            }
+            case "estrella": {
+                float r = s, rf = .45f, k1x = .809016994375f, k1y = -.587785252292f, k2x = -k1x, k2y = k1y;
+                float X = Math.abs(x), Y = -y;
+                float t = 2 * Math.max(k1x * X + k1y * Y, 0); X -= t * k1x; Y -= t * k1y;
+                t = 2 * Math.max(k2x * X + k2y * Y, 0); X -= t * k2x; Y -= t * k2y;
+                X = Math.abs(X); Y -= r;
+                float bax = rf * -k1y * r, bay = rf * k1x * r - r;
+                float hh = Math.min(Math.max((X * bax + Y * bay) / (bax * bax + bay * bay), 0), 1);
+                return hypot(X - bax * hh, Y - bay * hh) * sign(Y * bax - X * bay);
+            }
+            case "triangulo": {
+                float r = s * .95f, k = (float) Math.sqrt(3);
+                float X = Math.abs(x) - r, Y = -y + r / k - r * .2f;
+                if (X + k * Y > 0) { float nx = (X - k * Y) / 2, ny = (-k * X - Y) / 2; X = nx; Y = ny; }
+                X -= Math.min(Math.max(X, -2 * r), 0);
+                return -hypot(X, Y) * sign(Y);
+            }
+        }
+        return 1e9f;
+    }
+    float sdfBody(Body b, float x, float y) {
+        float dx = x - b.x, dy = y - b.y, c = (float) Math.cos(-b.a), s = (float) Math.sin(-b.a);
+        return sdfLocal(dx * c - dy * s, dx * s + dy * c, BS);
+    }
+    float sdfShapes(float x, float y) { float d = 1e9f; for (Body b : bodies) { float v = sdfBody(b, x, y); if (v < d) d = v; } return d; }
+
+    // ---------------- reloj ----------------
+    static final Map<Character, String[]> FONT = new HashMap<>();
+    static {
+        FONT.put('0', new String[]{"01110", "10001", "10011", "10101", "11001", "10001", "01110"});
+        FONT.put('1', new String[]{"00100", "01100", "00100", "00100", "00100", "00100", "01110"});
+        FONT.put('2', new String[]{"01110", "10001", "00001", "00010", "00100", "01000", "11111"});
+        FONT.put('3', new String[]{"11110", "00001", "00001", "01110", "00001", "00001", "11110"});
+        FONT.put('4', new String[]{"00010", "00110", "01010", "10010", "11111", "00010", "00010"});
+        FONT.put('5', new String[]{"11111", "10000", "11110", "00001", "00001", "10001", "01110"});
+        FONT.put('6', new String[]{"00110", "01000", "10000", "11110", "10001", "10001", "01110"});
+        FONT.put('7', new String[]{"11111", "00001", "00010", "00100", "01000", "01000", "01000"});
+        FONT.put('8', new String[]{"01110", "10001", "10001", "01110", "10001", "10001", "01110"});
+        FONT.put('9', new String[]{"01110", "10001", "10001", "01111", "00001", "00010", "01100"});
+        FONT.put(':', new String[]{"0", "0", "1", "0", "1", "0", "0"});
+    }
+    Calendar nowT() {
+        Calendar c = Calendar.getInstance();
+        if (C.fast != 0) c.setTimeInMillis(fastStart + (System.nanoTime() - fastT0) / 1_000_000L * 720L);
+        return c;
+    }
+    float dayFrac() { Calendar d = nowT(); return (d.get(Calendar.HOUR_OF_DAY) * 3600 + d.get(Calendar.MINUTE) * 60 + d.get(Calendar.SECOND) + d.get(Calendar.MILLISECOND) / 1000f) / 86400f; }
+    float hgFrac() { float f = dayFrac(); return "llenar".equals(C.hg) ? f : 1 - f; }
+    String clockText() {
+        Calendar t = nowT(); int hh = t.get(Calendar.HOUR_OF_DAY), mm = t.get(Calendar.MINUTE);
+        if (C.c24 == 0) { hh = hh % 12; if (hh == 0) hh = 12; }
+        return (C.c24 != 0 ? String.format("%02d", hh) : String.valueOf(hh)) + ":" + String.format("%02d", mm);
+    }
+    public void buildClock(boolean force) {
+        ckOn = C.clock != 0;
+        if (!ckOn) { ckD = null; return; }
+        String txt = clockText(), key = txt + "|" + C.csize + "|" + WH + "|" + C.c24 + "|" + cols + "x" + rows;
+        if (!force && key.equals(ckKey)) return;
+        ckKey = key;
+        int fw = 0; for (char ch : txt.toCharArray()) fw += FONT.get(ch)[0].length() + 1; fw -= 1;
+        float lw = WW / cols, lh = WH / rows;
+        float fpWant = Math.min(WW * (C.csize / 100f) * .92f / fw, WH * .16f / 7);
+        int nl = Math.max(1, Math.round(fpWant / lw));
+        float fpx = nl * lw, fpy = nl * lh;
+        float x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw, y0 = Math.round(WH * .2f / lh) * lh;
+        float[] boxes = new float[400]; int nbx = 0; float cx = x0;
+        for (char ch : txt.toCharArray()) {
+            String[] g = FONT.get(ch);
+            for (int r = 0; r < 7; r++) for (int c = 0; c < g[r].length(); c++) if (g[r].charAt(c) == '1' && nbx < boxes.length - 1) {
+                boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy;
+            }
+            cx += (g[0].length() + 1) * fpx;
+        }
+        int gw = (int) Math.ceil(WW / ckRes) + 1, gh = (int) Math.ceil(WH / ckRes) + 1;
+        float hbx = fpx * .5f, hby = fpy * .5f;
+        float[] d = new float[gw * gh];
+        float bx0 = x0 - fpx * 4, bx1 = x0 + fw * fpx + fpx * 4, by0 = y0 - fpy * 4, by1 = y0 + 7 * fpy + fpy * 4;
+        for (int j = 0; j < gh; j++) for (int i = 0; i < gw; i++) {
+            float x = i * ckRes, y = j * ckRes;
+            if (x < bx0 || x > bx1 || y < by0 || y > by1) { d[j * gw + i] = 99; continue; }
+            float m = 99;
+            for (int k = 0; k < nbx; k += 2) {
+                float qx = Math.abs(x - boxes[k]) - hbx, qy = Math.abs(y - boxes[k + 1]) - hby;
+                float v = hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+                if (v < m) m = v;
+            }
+            d[j * gw + i] = m;
+        }
+        ckGw = gw; ckGh = gh; ckD = d;
+    }
+    float sdfClock(float x, float y) {
+        if (ckD == null) return 99;
+        float fx = x / ckRes, fy = y / ckRes;
+        int i = (int) Math.floor(fx), j = (int) Math.floor(fy);
+        if (i < 0) i = 0; else if (i > ckGw - 2) i = ckGw - 2;
+        if (j < 0) j = 0; else if (j > ckGh - 2) j = ckGh - 2;
+        float tx = Math.min(1, Math.max(0, fx - i)), ty = Math.min(1, Math.max(0, fy - j));
+        int w = ckGw, o = j * w + i;
+        return (ckD[o] * (1 - tx) + ckD[o + 1] * tx) * (1 - ty) + (ckD[o + w] * (1 - tx) + ckD[o + w + 1] * tx) * ty;
+    }
+
+    // ---------------- dibujo ----------------
+    void drawFit() {
+        drG = null; drD = null; drAny = false;
+        if (C.draw == null) return;
+        byte[] g = new byte[cols * rows];
+        for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
+            int sy = Math.min(C.drawR - 1, (int) Math.floor((y + .5f) * C.drawR / rows));
+            int sx = Math.min(C.drawC - 1, (int) Math.floor((x + .5f) * C.drawC / cols));
+            g[y * cols + x] = C.draw[sy * C.drawC + sx];
+        }
+        drG = g; drD = new float[cols * rows];
+    }
+    void drawSDF() {
+        drAny = false;
+        if (drG == null) return;
+        int n = cols * rows;
+        for (int i = 0; i < n; i++) if (drG[i] != 0) { drAny = true; break; }
+        if (!drAny) return;
+        float lw = WW / cols, lh = WH / rows, dg = hypot(lw, lh), half = Math.min(lw, lh) * .5f;
+        float[] dOut = chamfer((byte) 1, lw, lh, dg), dIn = chamfer((byte) 0, lw, lh, dg);
+        for (int i = 0; i < n; i++) drD[i] = drG[i] != 0 ? -(Math.min(dIn[i], 60) - half) : Math.min(dOut[i], 60) - half;
+    }
+    float[] chamfer(byte want, float lw, float lh, float dg) {
+        int n = cols * rows; float[] d = new float[n];
+        for (int i = 0; i < n; i++) d[i] = drG[i] == want ? 0 : 1e6f;
+        for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
+            int i = y * cols + x; float v = d[i];
+            if (x > 0) v = Math.min(v, d[i - 1] + lw);
+            if (y > 0) { v = Math.min(v, d[i - cols] + lh); if (x > 0) v = Math.min(v, d[i - cols - 1] + dg); if (x < cols - 1) v = Math.min(v, d[i - cols + 1] + dg); }
+            d[i] = v;
+        }
+        for (int y = rows - 1; y >= 0; y--) for (int x = cols - 1; x >= 0; x--) {
+            int i = y * cols + x; float v = d[i];
+            if (x < cols - 1) v = Math.min(v, d[i + 1] + lw);
+            if (y < rows - 1) { v = Math.min(v, d[i + cols] + lh); if (x < cols - 1) v = Math.min(v, d[i + cols + 1] + dg); if (x > 0) v = Math.min(v, d[i + cols - 1] + dg); }
+            d[i] = v;
+        }
+        return d;
+    }
+    float sdfDraw(float x, float y) {
+        if (!drAny) return 99;
+        float fx = x / (WW / cols) - .5f, fy = y / (WH / rows) - .5f;
+        int i = (int) Math.floor(fx), j = (int) Math.floor(fy);
+        if (i < 0) i = 0; else if (i > cols - 2) i = cols - 2;
+        if (j < 0) j = 0; else if (j > rows - 2) j = rows - 2;
+        float tx = Math.min(1, Math.max(0, fx - i)), ty = Math.min(1, Math.max(0, fy - j));
+        int o = j * cols + i;
+        return (drD[o] * (1 - tx) + drD[o + 1] * tx) * (1 - ty) + (drD[o + cols] * (1 - tx) + drD[o + cols + 1] * tx) * ty;
+    }
+    boolean hasStatic() { return ckOn || drAny; }
+    float sdfStatic(float x, float y) { float a = ckOn ? sdfClock(x, y) : 99, b = drAny ? sdfDraw(x, y) : 99; return Math.min(a, b); }
+
+    // ---------------- paso de simulación ----------------
+    void buildGrid() {
+        java.util.Arrays.fill(cellCount, 0);
+        for (int i = 0; i < N; i++) {
+            int cx = (int) (px[i] / H), cy = (int) (py[i] / H);
+            cx = cx < 0 ? 0 : cx >= gridCols ? gridCols - 1 : cx; cy = cy < 0 ? 0 : cy >= gridRows ? gridRows - 1 : cy;
+            int c = cy * gridCols + cx; pCell[i] = c; cellCount[c]++;
+        }
+        int s = 0;
+        for (int c = 0; c < cellCount.length; c++) { cellStart[c] = s; s += cellCount[c]; cellCount[c] = 0; }
+        cellStart[cellCount.length] = s;
+        for (int i = 0; i < N; i++) { int c = pCell[i]; cellIdx[cellStart[c] + cellCount[c]++] = i; }
+    }
+
+    void bodyWalls(Body b) {
+        float R = BS * ("cuadro".equals(C.shape) ? 1.15f : 1f);
+        if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .4f; } else if (b.x > WW - R) { b.x = WW - R; b.vx = -Math.abs(b.vx) * .4f; }
+        if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * .4f; } else if (b.y > WH - R) { b.y = WH - R; b.vy = -Math.abs(b.vy) * .4f; }
+        if (hasStatic() && !isContainer()) {
+            float d = sdfStatic(b.x, b.y);
+            if (d < R * .9f) {
+                float e = 2, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
+                float l = hypot(nx, ny); if (l == 0) l = 1; nx /= l; ny /= l;
+                float pen = Math.min(4, R * .9f - d); b.x += nx * pen; b.y += ny * pen;
+                float vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 1.4f * vn * nx; b.vy -= 1.4f * vn * ny; }
+            }
+        }
+    }
+
+    static final int NBMAX = 256;
+    final int[] nb = new int[NBMAX]; final float[] nq = new float[NBMAX], ndx = new float[NBMAX], ndy = new float[NBMAX];
+
+    void step(float dt) {
+        float fg = F.g, damp = F.damp;
+        for (int i = 0; i < N; i++) {
+            float g = T[i] != 0 ? fg * LIGHT_G : fg;
+            vx[i] = (vx[i] + gx * g * dt) * damp; vy[i] = (vy[i] + gy * g * dt) * damp;
+            ox[i] = px[i]; oy[i] = py[i];
+            px[i] += vx[i] * dt; py[i] += vy[i] * dt;
+        }
+        boolean dyn = isDynamic();
+        for (Body b : bodies) {
+            if (b.drag) {
+                float dx = (b.tx - b.x) * .35f, dy = (b.ty - b.y) * .35f, m = hypot(dx, dy);
+                if (m > 3) { dx *= 3 / m; dy *= 3 / m; }
+                b.x += dx; b.y += dy; b.vx = dx / dt; b.vy = dy / dt;
+            } else if (dyn) {
+                b.vx = (b.vx + gx * dt) * .997f; b.vy = (b.vy + gy * dt) * .997f;
+                float m = hypot(b.vx, b.vy); if (m > 7) { b.vx *= 7 / m; b.vy *= 7 / m; }
+                b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt; b.w *= .985f;
+            } else { b.vx = b.vy = 0; }
+        }
+        if (dyn && bodies.length > 1) {
+            float minD = BS * 1.85f;
+            for (int a = 0; a < bodies.length; a++) for (int c = a + 1; c < bodies.length; c++) {
+                Body A = bodies[a], Bb = bodies[c];
+                float dx = Bb.x - A.x, dy = Bb.y - A.y, d = hypot(dx, dy); if (d == 0) d = .01f;
+                if (d >= minD) continue;
+                dx /= d; dy /= d; float pen = minD - d;
+                int fa = A.drag ? 0 : 1, fb = Bb.drag ? 0 : 1, sum = fa + fb; if (sum == 0) continue;
+                A.x -= dx * pen * fa / sum; A.y -= dy * pen * fa / sum; Bb.x += dx * pen * fb / sum; Bb.y += dy * pen * fb / sum;
+                float rv = (Bb.vx - A.vx) * dx + (Bb.vy - A.vy) * dy;
+                if (rv < 0) {
+                    float j = -1.5f * rv / sum;
+                    A.vx -= dx * j * fa; A.vy -= dy * j * fa; Bb.vx += dx * j * fb; Bb.vy += dy * j * fb;
+                    A.w += (rnd.nextFloat() - .5f) * .02f * fa; Bb.w += (rnd.nextFloat() - .5f) * .02f * fb;
+                }
+            }
+        }
+        for (Body b : bodies) bodyWalls(b);
+
+        buildGrid();
+        float dt2 = dt * dt, K = F.k, KN = F.kn, REST = F.rest, minP = F.minP, h2 = H * H;
+        boolean mixOn = C.mix > 0;
+        for (int i = 0; i < N; i++) {
+            float xi = px[i], yi = py[i]; byte ti = T[i];
+            int c = pCell[i], cx = c % gridCols, cy = c / gridCols;
+            float rho = 0, rhoN = 0, sw = 0, svx = 0, svy = 0; int n = 0;
+            for (int yy = cy - 1; yy <= cy + 1; yy++) {
+                if (yy < 0 || yy >= gridRows) continue;
+                for (int xx = cx - 1; xx <= cx + 1; xx++) {
+                    if (xx < 0 || xx >= gridCols) continue;
+                    int cc = yy * gridCols + xx;
+                    for (int k = cellStart[cc], e = cellStart[cc + 1]; k < e; k++) {
+                        int j = cellIdx[k]; if (j == i) continue;
+                        float dx = px[j] - xi, dy = py[j] - yi, d2 = dx * dx + dy * dy;
+                        if (d2 >= h2 || n >= NBMAX) continue;
+                        float d = (float) Math.sqrt(d2) + 1e-6f, q = 1 - d / H;
+                        rho += q * q; rhoN += q * q * q;
+                        if (T[j] == ti) { sw += q; svx += q * vx[j]; svy += q * vy[j]; }
+                        nb[n] = j; nq[n] = q; ndx[n] = dx / d; ndy[n] = dy / d; n++;
+                    }
+                }
+            }
+            if (sw > 0) { avx[i] = svx / sw; avy[i] = svy / sw; } else { avx[i] = vx[i]; avy[i] = vy[i]; }
+            float P = K * (rho - REST); if (P < minP) P = minP;
+            float PN = KN * rhoN, Pcross = Math.max(P, 0) + K * .25f;
+            float mi = ti != 0 ? LIGHT_M : 1f;
+            float sx = 0, sy = 0;
+            for (int m = 0; m < n; m++) {
+                float q = nq[m]; int j = nb[m];
+                boolean same = !mixOn || T[j] == ti;
+                float D = dt2 * ((same ? P : Pcross) * q + PN * q * q) * .5f * H;
+                float wj = 1, wi = 1;
+                if (!same) { float mj = T[j] != 0 ? LIGHT_M : 1f; wj = 2 * mi / (mi + mj); wi = 2 * mj / (mi + mj); }
+                float ddx = ndx[m] * D, ddy = ndy[m] * D;
+                px[j] += ddx * wj; py[j] += ddy * wj; sx -= ddx * wi; sy -= ddy * wi;
+            }
+            px[i] += sx; py[i] += sy;
+        }
+        // figuras
+        if (bodies.length > 0) {
+            boolean cont = isContainer();
+            float share = (1 / BM) / (1 + 1 / BM), lim = BS * 1.6f + 4, e = .6f;
+            for (Body b : bodies) { b.dx = 0; b.dy = 0; b.da = 0; }
+            for (int i = 0; i < N; i++) {
+                if (cont) {
+                    Body best = null; float bd = 1e9f;
+                    for (Body b : bodies) { float d = sdfBody(b, px[i], py[i]); if (d < bd) { bd = d; best = b; } }
+                    float pen = bd + PR; if (pen <= 0 || best == null) continue;
+                    float nx = sdfBody(best, px[i] + e, py[i]) - sdfBody(best, px[i] - e, py[i]);
+                    float ny = sdfBody(best, px[i], py[i] + e) - sdfBody(best, px[i], py[i] - e);
+                    float nl = hypot(nx, ny); if (nl == 0) nl = 1; float p = Math.min(12, pen);
+                    px[i] -= nx / nl * p; py[i] -= ny / nl * p;
+                    continue;
+                }
+                for (Body b : bodies) {
+                    if (Math.abs(px[i] - b.x) > lim || Math.abs(py[i] - b.y) > lim) continue;
+                    float d = sdfBody(b, px[i], py[i]), pen = PR - d;
+                    if (pen <= 0) continue;
+                    float nx = sdfBody(b, px[i] + e, py[i]) - sdfBody(b, px[i] - e, py[i]);
+                    float ny = sdfBody(b, px[i], py[i] + e) - sdfBody(b, px[i], py[i] - e);
+                    float nl = hypot(nx, ny); if (nl == 0) nl = 1; nx /= nl; ny /= nl;
+                    if (pen > 12) pen = 12;
+                    boolean moves = dyn && !b.drag; float sp = moves ? share : 0;
+                    px[i] += nx * pen * (1 - sp); py[i] += ny * pen * (1 - sp);
+                    if (moves) {
+                        float fx = -nx * pen * sp, fy = -ny * pen * sp;
+                        b.dx += fx; b.dy += fy; b.da += ((px[i] - b.x) * fy - (py[i] - b.y) * fx) / (BS * BS * .5f);
+                    }
+                }
+            }
+            if (dyn) for (Body b : bodies) if (!b.drag) {
+                b.x += b.dx; b.y += b.dy; b.vx += b.dx / dt * .5f; b.vy += b.dy / dt * .5f;
+                b.w += b.da * .5f; if (b.w > .15f) b.w = .15f; else if (b.w < -.15f) b.w = -.15f;
+            }
+        }
+        // reloj y dibujo
+        if (hasStatic()) {
+            for (int i = 0; i < N; i++) {
+                float d = sdfStatic(px[i], py[i]); if (d >= PR) continue;
+                float e = 1.5f;
+                float nx = sdfStatic(px[i] + e, py[i]) - sdfStatic(px[i] - e, py[i]), ny = sdfStatic(px[i], py[i] + e) - sdfStatic(px[i], py[i] - e);
+                float nl = hypot(nx, ny); if (nl == 0) nl = 1; float p = Math.min(10, PR - d);
+                px[i] += nx / nl * p; py[i] += ny / nl * p;
+            }
+        }
+        float visc = F.visc;
+        for (int i = 0; i < N; i++) {
+            if (px[i] < PR) px[i] = PR + rnd.nextFloat() * .01f; else if (px[i] > WW - PR) px[i] = WW - PR - rnd.nextFloat() * .01f;
+            if (py[i] < PR) py[i] = PR + rnd.nextFloat() * .01f; else if (py[i] > WH - PR) py[i] = WH - PR - rnd.nextFloat() * .01f;
+            float nvx = (px[i] - ox[i]) / dt, nvy = (py[i] - oy[i]) / dt;
+            float vs = T[i] != 0 ? Math.min(1, visc + .08f) : visc;
+            nvx += (avx[i] - nvx) * vs; nvy += (avy[i] - nvy) * vs;
+            float sp = nvx * nvx + nvy * nvy;
+            if (sp > 64) { float f = 8 / (float) Math.sqrt(sp); nvx *= f; nvy *= f; }
+            vx[i] = nvx; vy[i] = nvy;
+        }
+    }
+
+    // ---------------- reloj de arena ----------------
+    void removeAt(int i) {
+        int l = --N;
+        if (i != l) { px[i] = px[l]; py[i] = py[l]; vx[i] = vx[l]; vy[i] = vy[l]; ox[i] = ox[l]; oy[i] = oy[l]; T[i] = T[l]; }
+    }
+    boolean spawn(float width) {
+        if (N >= CAP) return false;
+        boolean up = F.g < 0;
+        for (int tries = 0; tries < 6; tries++) {
+            float x = Math.min(WW - PR - 1, Math.max(PR + 1, WW / 2 + (rnd.nextFloat() - .5f) * width));
+            float y = up ? WH - PR - 1 - rnd.nextFloat() * 4 : PR + 1 + rnd.nextFloat() * 4;
+            if (hasStatic() && sdfStatic(x, y) < PR * 2) continue;
+            if (bodies.length > 0 && (isContainer() ? sdfShapes(x, y) > -PR : sdfShapes(x, y) < PR * 2)) continue;
+            px[N] = ox[N] = x; py[N] = oy[N] = y; vx[N] = (rnd.nextFloat() - .5f) * .8f; vy[N] = up ? -.6f : .6f;
+            T[N] = (byte) (C.mix > 0 && rnd.nextFloat() < C.mix / 100f ? 1 : 0); N++;
+            return true;
+        }
+        return false;
+    }
+    void removeBottom() {
+        int best = -1; float bp = -1e9f, sg = F.g < 0 ? -1 : 1;
+        for (int i = 0; i < N; i++) { float p = (px[i] * gx + py[i] * gy) * sg; if (p > bp) { bp = p; best = i; } }
+        if (best >= 0) removeAt(best);
+    }
+    int drainHole(int count, float hw) {
+        int removed = 0; boolean up = F.g < 0;
+        for (int i = N - 1; i >= 0 && removed < count; i--)
+            if ((up ? py[i] < PR + 3 : py[i] > WH - PR - 3) && Math.abs(px[i] - WW / 2) < hw) { removeAt(i); removed++; }
+        return removed;
+    }
+    void hourglassTick() {
+        if ("off".equals(C.hg)) return;
+        float ppc = hgOccCells > 15 ? (float) N / hgOccCells : 1.2f;
+        int tgt = Math.max(0, Math.min(CAP, Math.round(N + (hgFrac() - hgOcc) * hgAvail * ppc)));
+        int diff = tgt - N; float base = C.flow / 60f;
+        if (diff < -150) draining = true; else if (diff > -10) draining = false;
+        hgAdd += base + Math.max(0, diff) * .02f;
+        int add = Math.min(25, (int) Math.floor(hgAdd)); hgAdd -= add; if (hgAdd > 30) hgAdd = 30;
+        while (add-- > 0) spawn(WW);
+        hgRem += base + Math.max(0, N - tgt) * .02f;
+        int rem = Math.min(25, (int) Math.floor(hgRem)); if (rem <= 0) return;
+        if ("vaciar".equals(C.hg) || draining) {
+            int got = drainHole(rem, draining ? 30 : 9);
+            hgRem -= got; if (hgRem > 40) hgRem = 40;
+            if (got < rem && N > tgt + 40) { for (int k = got; k < rem; k++) removeBottom(); hgRem -= rem - got; }
+        } else { for (int k = 0; k < rem; k++) removeBottom(); hgRem -= rem; }
+    }
+
+    // ---------------- entrada ----------------
+    public synchronized void setGravity(float ax, float ay) {   // valores del acelerómetro (m/s²), ya rotados a la pantalla
+        sgx = -ax / 9.81f * GMAG * 1.2f; sgy = ay / 9.81f * GMAG * 1.2f;
+    }
+    public synchronized void shake(float lax, float lay) {
+        float kx = -lax * .35f, ky = lay * .35f;
+        for (int i = 0; i < N; i++) { float r = .4f + rnd.nextFloat() * 1.2f; vx[i] += kx * r; vy[i] += ky * r; }
+        if (isDynamic()) for (Body b : bodies) { b.vx += kx * .8f; b.vy += ky * .8f; }
+    }
+    float tx0, ty0; boolean touching; Body dragBody;
+    float toWX(float x) { return x / W * WW; }
+    float toWY(float y) { return y / Hs * WH; }
+    public synchronized void touchDown(float sx, float sy) {
+        float x = toWX(sx), y = toWY(sy);
+        dragBody = null;
+        for (Body b : bodies) { float d = sdfBody(b, x, y); if (isContainer() ? Math.abs(d) < 14 : d < 14) { dragBody = b; break; } }
+        if (dragBody != null) { dragBody.drag = true; dragBody.tx = x; dragBody.ty = y; touching = false; }
+        else { touching = true; tx0 = x; ty0 = y; }
+    }
+    public synchronized void touchMove(float sx, float sy) {
+        float x = toWX(sx), y = toWY(sy);
+        if (dragBody != null) { dragBody.tx = x; dragBody.ty = y; return; }
+        if (!touching) return;
+        stir(x, y, (x - tx0) * .6f, (y - ty0) * .6f); tx0 = x; ty0 = y;
+    }
+    public synchronized void touchUp() {
+        touching = false;
+        if (dragBody != null) { dragBody.drag = false; if (!isDynamic()) dragBody.vx = dragBody.vy = 0; dragBody = null; }
+    }
+    void stir(float x, float y, float dx, float dy) {
+        float r = 26, r2 = r * r;
+        for (int i = 0; i < N; i++) {
+            float ax = px[i] - x, ay = py[i] - y, d2 = ax * ax + ay * ay;
+            if (d2 < r2) {
+                float d = (float) Math.sqrt(d2) + 1e-3f, f = 1 - d / r;
+                vx[i] += (ax / d) * f * 1.2f + dx * f * .25f; vy[i] += (ay / d) * f * 1.2f + dy * f * .25f;
+            }
+        }
+    }
+
+    // ---------------- cuadro ----------------
+    float acc = 0; long clockCheck = 0;
+    /** Avanza la simulación `ms` milisegundos y deja listos los colores de los LEDs en `pixels`. */
+    public synchronized void frame(float ms) {
+        float el = Math.min(50, ms);
+        acc += el / 16.67f; tClock += el / 1000f;
+        long now = System.nanoTime() / 1_000_000L;
+        if (ckOn && now - clockCheck > 1000) { clockCheck = now; buildClock(false); }
+        float gs = C.grav / 100f;
+        gx += (sgx * gs - gx) * .35f; gy += (sgy * gs - gy) * .35f;
+        hourglassTick();
+        int steps = 0;
+        while (acc >= 1 && steps < 3) { for (int s = 0; s < SUB; s++) step(1f / SUB); acc -= 1; steps++; }
+        if (steps == 3) acc = 0;
+        if (touching) stir(tx0, ty0, 0, 0);
+        rasterize();
+    }
+
+    static final int[] WHITE = rgb(255, 255, 255);
+    final float[] tmp = new float[3];
+    void hsl(float hh, float l) {
+        float A = Math.min(l, 1 - l);
+        for (int idx = 0; idx < 3; idx++) {
+            int n = idx == 0 ? 0 : idx == 1 ? 8 : 4;
+            float k = (n + hh * 12) % 12;
+            tmp[idx] = (l - A * Math.max(-1, Math.min(Math.min(k - 3, 9 - k), 1))) * 255;
+        }
+    }
+    void fluidColor(Pal P, float v, float f, int x, int y, float hueOff) {
+        if (P.rainbow) {
+            float hue = ((x / (float) cols) * .35f + (y / (float) rows) * .45f + tClock * .03f + hueOff) % 1f;
+            if (hue < 0) hue += 1;
+            hsl(hue, .5f + f * .4f); return;
+        }
+        float t = Math.min(1, v * .6f), k = 1 - t * .55f;
+        float r = P.deep[0] + (P.mid[0] - P.deep[0]) * k, g = P.deep[1] + (P.mid[1] - P.deep[1]) * k, b = P.deep[2] + (P.mid[2] - P.deep[2]) * k;
+        tmp[0] = r + (P.hi[0] - r) * f; tmp[1] = g + (P.hi[1] - g) * f; tmp[2] = b + (P.hi[2] - b) * f;
+    }
+    int[] toRGB(String k, Pal P) {
+        if (isHex(k)) return hexRgb(k);
+        int[] c = SCOLORS.get(k);
+        return c != null ? c : P.rainbow ? WHITE : P.mid;
+    }
+    static int clamp255(float v) { return v < 0 ? 0 : v > 255 ? 255 : (int) v; }
+
+    void rasterize() {
+        int n = cols * rows;
+        java.util.Arrays.fill(dens, 0); java.util.Arrays.fill(dens2, 0); java.util.Arrays.fill(spd, 0);
+        float lw = WW / cols, lh = WH / rows;
+        float R = Math.max(H * .55f, .8f * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh;
+        boolean mixOn = C.mix > 0;
+        for (int i = 0; i < N; i++) {
+            float lx = px[i] / lw - .5f, ly = py[i] / lh - .5f, v = Math.abs(vx[i]) + Math.abs(vy[i]);
+            boolean light = mixOn && T[i] != 0;
+            int x0 = Math.max(0, (int) Math.ceil(lx - rx)), x1 = Math.min(cols - 1, (int) Math.floor(lx + rx));
+            int y0 = Math.max(0, (int) Math.ceil(ly - ry)), y1 = Math.min(rows - 1, (int) Math.floor(ly + ry));
+            for (int yy = y0; yy <= y1; yy++) {
+                float dy = (yy - ly) * lh, dy2 = dy * dy; if (dy2 >= R2) continue;
+                for (int xx = x0; xx <= x1; xx++) {
+                    float dx = (xx - lx) * lw, d2 = dx * dx + dy2; if (d2 >= R2) continue;
+                    float w = 1 - d2 / R2, ww = w * w; int id = yy * cols + xx;
+                    dens[id] += ww; spd[id] += ww * v; if (light) dens2[id] += ww;
+                }
+            }
+        }
+        float mx = 0; for (int id = 0; id < n; id++) if (dens[id] > mx) mx = dens[id];
+        float s = 0; int c = 0; for (int id = 0; id < n; id++) if (dens[id] > mx * .5f) { s += dens[id]; c++; }
+        float lvl = c > 0 ? s / c : 1; fullLevel = fullLevel > 0 ? fullLevel + (lvl - fullLevel) * .05f : lvl;
+        boolean hasB = bodies.length > 0, hasC = ckOn || drAny, cont = isContainer();
+        if (hasB || hasC) for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
+            float wx = (x + .5f) * lw, wy = (y + .5f) * lh;
+            float v = hasB ? sdfShapes(wx, wy) : 1e9f;
+            if (drAny && drG[id] != 0) v = -1e6f;
+            if (ckOn && sdfClock(wx, wy) < 0) v = -2e6f;
+            shp[id] = v;
+        }
+        Pal P = getPal(C.color), P2 = getPal(C.color2);
+        float fl = fullLevel > 0 ? fullLevel : 1, foamK = F.foam;
+        float gm = hypot(gx, gy); if (gm == 0) gm = 1;
+        float ux = -gx / gm, uy = -gy / gm;
+        int off = (Math.abs(uy) > .38f ? (int) Math.signum(uy) * cols : 0) + (Math.abs(ux) > .38f ? (int) Math.signum(ux) : 0);
+        int[] CC = toRGB(C.ccolor, P), SC = toRGB(C.scolor, P), HI = P.rainbow ? WHITE : P.hi;
+        float edge = Math.max(lw, lh) * .6f;
+        int avail = 0, occ = 0;
+        for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
+            float v = dens[id] / fl;
+            float b = (v - .22f) / .45f; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
+            float gr = (dens[id] - .3f) / .5f; if (gr > 0) { float gb = Math.min(1, gr) * .75f; if (gb > b) b = gb; }
+            float sv = dens[id] > .01f ? spd[id] / dens[id] : 0;
+            float f = Math.min(1, Math.max(0, (sv - 1.2f) / 4 * foamK));
+            fluidColor(P, v, f, x, y, 0);
+            float r = tmp[0], g = tmp[1], bl = tmp[2];
+            if (mixOn && dens2[id] > 0) {
+                float m = Math.min(1, dens2[id] / dens[id]), mm = m * m * (3 - 2 * m);
+                fluidColor(P2, v, f, x, y, .5f);
+                r += (tmp[0] - r) * mm; g += (tmp[1] - g) * mm; bl += (tmp[2] - bl) * mm;
+            }
+            float fluidB = b;
+            int nbid = id + off;
+            if (b > .3f && foamK > 0 && nbid >= 0 && nbid < n && dens[nbid] / fl < .22f) {
+                r += (HI[0] - r) * .35f; g += (HI[1] - g) * .35f; bl += (HI[2] - bl) * .35f;
+            }
+            if (hasB || hasC) {
+                float sd = shp[id], sb = 0; boolean solid = false;
+                if (sd < -1e5f) { sb = 1; solid = true; }
+                else if (cont) { float a = Math.abs(sd); if (a < edge) sb = .55f * (1 - a / edge * .5f); }
+                else if (sd < 0) { sb = sd > -edge ? 1 : .8f; solid = true; }
+                if (solid || sb > b) { int[] K = sd < -1.5e6f ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = sb; }
+            }
+            pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
+            if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }
+        }
+        hgAvail = avail; hgOccCells = occ; hgOcc = avail > 0 ? (float) occ / avail : 0;
+    }
+
+    public int offColor() { int[] o = getPal(C.color).off; return 0xFF000000 | (o[0] << 16) | (o[1] << 8) | o[2]; }
+}

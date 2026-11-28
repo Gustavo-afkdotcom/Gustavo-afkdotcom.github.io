@@ -137,7 +137,7 @@
   <div class="acts" id="app-acts" style="display:none">
     <button class="btn main" id="b-wall">Poner como fondo de pantalla</button>
   </div>
-  <div class="note" id="app-note" style="display:none">Los cambios que hagas aquí se aplican al fondo cuando vuelvas a la pantalla de inicio.</div>
+  <div class="note" id="app-note" style="display:none">Los cambios que hagas aquí se aplican al fondo al instante. En el fondo no funciona el sonido.</div>
   <div class="acts">
     <button class="btn" id="b-reset">Reiniciar fluido</button>
     <button class="btn" id="b-link">Copiar enlace</button>
@@ -202,7 +202,11 @@ if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
 if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
 if (!(C.ccolor in SCOLORS) && !isHex(C.ccolor)) C.ccolor = DEF.ccolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
-function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(Object.assign({}, C, {fast:0}))); } catch (e) {} }
+function save() {
+  const js = JSON.stringify(Object.assign({}, C, {fast:0}));
+  try { store && store.setItem('fluidoLed2', js); } catch (e) {}
+  try { window.FluidoApp && window.FluidoApp.saveConfig(js); } catch (e) {}   // app Android: el fondo nativo lee estos ajustes
+}
 
 // ================= Canvas =================
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -269,11 +273,13 @@ function drawLoad() {
 function drawSave() {
   try {
     if (!store) return;
-    if (!DR.any) { store.removeItem('fluidoLedDraw'); return; }
+    if (!DR.any) { store.removeItem('fluidoLedDraw'); try { window.FluidoApp && window.FluidoApp.saveDrawing(''); } catch (e) {} return; }
     const runs = []; let v = 0, n = 0;
     for (let i = 0; i < DR.g.length; i++) { if (DR.g[i] === v) n++; else { runs.push(n); v ^= 1; n = 1; } }
     runs.push(n);
-    store.setItem('fluidoLedDraw', JSON.stringify({c: DR.c, r: DR.r, d: runs.join(',')}));
+    const dj = JSON.stringify({c: DR.c, r: DR.r, d: runs.join(',')});
+    store.setItem('fluidoLedDraw', dj);
+    try { window.FluidoApp && window.FluidoApp.saveDrawing(dj); } catch (e) {}
   } catch (e) {}
 }
 function drawFit() {   // ajustar el dibujo guardado a la grilla actual
@@ -782,7 +788,7 @@ cv.addEventListener('pointermove', e => {
 // ================= Render =================
 let dens, dens2, spd, shp, fullLevel = 0, tClock = 0;
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = Q.has('app') ? 1 : Math.min(2, window.devicePixelRatio || 1);   // en la app: resolución 1x, mucho más rápido
   W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR);
   for (const c of [cv, layer, offGrid, mask, shine]) { c.width = W; c.height = H; }
   cols = C.cols;
@@ -1145,6 +1151,7 @@ if (APP) {
   $('b-wall').addEventListener('click', () => { try { window.FluidoApp.setWallpaper(); } catch (e) {} });
 }
 snapshotStore();
+if (APP) { save(); try { const d = store && store.getItem('fluidoLedDraw'); window.FluidoApp.saveDrawing(d || ''); } catch (e) {} }
 setTimeout(() => {
   if (sensorOK || WP) return;
   const el = $('hint'); el.textContent = 'Sin acceso al sensor de inclinación aquí — ábrelo en Chrome (https)';

@@ -1,106 +1,158 @@
 package co.gustavo.fluidoled;
 
-import android.app.Presentation;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
-import android.hardware.display.VirtualDisplay;
 import android.os.Handler;
-import android.os.Looper;
+import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.service.wallpaper.WallpaperService;
-import android.util.DisplayMetrics;
+import android.view.Choreographer;
+import android.view.Display;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.ViewGroup;
-import android.webkit.WebView;
 
+/** Fondo de pantalla animado nativo: simulación en Java y dibujo directo en la superficie del fondo. */
 public class FluidoWallpaper extends WallpaperService {
     @Override
     public Engine onCreateEngine() { return new FluidoEngine(); }
 
-    final class FluidoEngine extends Engine {
-        private VirtualDisplay display;
-        private Presentation presentation;
-        private WebView web;
+    final class FluidoEngine extends Engine implements SensorEventListener, Choreographer.FrameCallback,
+            SharedPreferences.OnSharedPreferenceChangeListener {
+        private final Sim sim = new Sim();
+        private final LedRenderer renderer = new LedRenderer();
+        private HandlerThread thread;
+        private Handler handler;
+        private SensorManager sensors;
+        private SurfaceHolder holder;
         private int width, height;
-        private final Handler ui = new Handler(Looper.getMainLooper());
+        private volatile boolean visible, running, needConfig = true;
+        private long lastFrame;
+        private Cfg cfg;
 
         @Override
-        public void onCreate(SurfaceHolder holder) {
-            super.onCreate(holder);
+        public void onCreate(SurfaceHolder h) {
+            super.onCreate(h);
             setTouchEventsEnabled(true);
             setOffsetNotificationsEnabled(false);
+            sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            thread = new HandlerThread("fluido-led");
+            thread.start();
+            handler = new Handler(thread.getLooper());
+            Store.prefs(FluidoWallpaper.this).registerOnSharedPreferenceChangeListener(this);
         }
 
         @Override
-        public void onSurfaceChanged(SurfaceHolder holder, int format, int w, int h) {
-            super.onSurfaceChanged(holder, format, w, h);
-            int dpi = getResources().getDisplayMetrics().densityDpi;
-            if (display == null) {
-                width = w; height = h;
-                try { start(holder, dpi); } catch (Exception ex) { stop(); showError(holder, ex); }
-            } else if (w != width || h != height) {
-                width = w; height = h;
-                display.resize(w, h, dpi);
+        public void onSurfaceChanged(SurfaceHolder h, int format, int w, int hgt) {
+            super.onSurfaceChanged(h, format, w, hgt);
+            holder = h; width = w; height = hgt; needConfig = true;
+            startLoop();
+        }
+
+        @Override
+        public void onSharedPreferenceChanged(SharedPreferences p, String key) { needConfig = true; }
+
+        @Override
+        public void onVisibilityChanged(boolean v) {
+            visible = v;
+            if (v) {
+                Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+                if (g == null) g = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
+                Sensor la = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_GAME);
+                startLoop();
+            } else {
+                sensors.unregisterListener(this);
+                running = false;   // el bucle se detiene solo en el próximo cuadro: no gasta batería oculto
             }
         }
 
-        private void start(SurfaceHolder holder, int dpi) {
-            DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-            // pantalla virtual privada de la app: no necesita permisos y su salida es la superficie del fondo
-            display = dm.createVirtualDisplay("fluido-led", width, height, dpi, holder.getSurface(), 0);
-            presentation = new Presentation(FluidoWallpaper.this, display.getDisplay());
-            Context pc = presentation.getContext();
-            web = Page.create(pc);
-            presentation.setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            presentation.show();
-            web.loadUrl(Page.URL + "?wp=1");
-        }
-
-        /** Si el teléfono no permite el método, se avisa en el fondo en vez de cerrarse. */
-        private void showError(SurfaceHolder holder, Exception ex) {
-            android.graphics.Canvas c = null;
-            try {
-                c = holder.lockCanvas();
-                if (c == null) return;
-                c.drawColor(android.graphics.Color.BLACK);
-                android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                p.setColor(0xFFFF7A1A); p.setTextSize(42f); p.setTextAlign(android.graphics.Paint.Align.CENTER);
-                c.drawText("Fluido LED no pudo iniciar el fondo", width / 2f, height / 2f, p);
-                p.setColor(0xFF9AA5B1); p.setTextSize(30f);
-                String m = String.valueOf(ex.getMessage());
-                c.drawText(m.length() > 60 ? m.substring(0, 60) : m, width / 2f, height / 2f + 56, p);
-            } catch (Exception ignored) {
-            } finally { if (c != null) try { holder.unlockCanvasAndPost(c); } catch (Exception ignored) {} }
+        private void startLoop() {
+            if (!visible || holder == null || running) return;
+            running = true;
+            lastFrame = 0;
+            handler.post(() -> { Choreographer ch = Choreographer.getInstance(); ch.removeFrameCallback(this); ch.postFrameCallback(this); });
         }
 
         @Override
-        public void onVisibilityChanged(boolean visible) {
-            if (web == null) return;
-            if (visible) web.onResume(); else web.onPause();
+        public void doFrame(long frameTimeNanos) {
+            if (!running || holder == null) { running = false; return; }
+            if (needConfig) {
+                needConfig = false;
+                cfg = Store.load(FluidoWallpaper.this);
+                sim.configure(cfg, width, height);
+                renderer.prepare(width, height, sim.cols, sim.rows, cfg.led, cfg.off != 0, sim.offColor());
+            }
+            long now = SystemClock.uptimeMillis();
+            float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
+            lastFrame = now;
+            sim.frame(ms);
+            Canvas c = null;
+            try {
+                c = holder.getSurface().lockHardwareCanvas();
+                if (c != null) renderer.draw(c, sim.pixels, cfg.glow);
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { holder.getSurface().unlockCanvasAndPost(c); } catch (Exception ignored) {}
+            }
+            Choreographer.getInstance().postFrameCallback(this);
         }
+
+        private int rotation() {
+            DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+            return d != null ? d.getRotation() : Surface.ROTATION_0;
+        }
+
+        private long lastShake;
+        @Override
+        public void onSensorChanged(SensorEvent e) {
+            float x = e.values[0], y = e.values[1];
+            switch (rotation()) {   // pasar del sistema del teléfono al de la pantalla
+                case Surface.ROTATION_90: { float t = x; x = -y; y = t; break; }
+                case Surface.ROTATION_180: { x = -x; y = -y; break; }
+                case Surface.ROTATION_270: { float t = x; x = y; y = -t; break; }
+            }
+            if (e.sensor.getType() == Sensor.TYPE_LINEAR_ACCELERATION) {
+                long now = SystemClock.uptimeMillis();
+                if (Math.hypot(x, y) > 6 && now - lastShake > 120) { lastShake = now; sim.shake(x, y); }
+            } else {
+                sim.setGravity(x, y);
+            }
+        }
+
+        @Override public void onAccuracyChanged(Sensor s, int a) {}
 
         @Override
         public void onTouchEvent(MotionEvent e) {
-            if (web != null) {
-                MotionEvent c = MotionEvent.obtain(e);
-                web.dispatchTouchEvent(c);
-                c.recycle();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: sim.touchDown(e.getX(), e.getY()); break;
+                case MotionEvent.ACTION_MOVE: sim.touchMove(e.getX(), e.getY()); break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
             }
         }
 
         @Override
-        public void onSurfaceDestroyed(SurfaceHolder holder) {
-            stop();
-            super.onSurfaceDestroyed(holder);
+        public void onSurfaceDestroyed(SurfaceHolder h) {
+            running = false; holder = null;
+            super.onSurfaceDestroyed(h);
         }
 
         @Override
-        public void onDestroy() { stop(); super.onDestroy(); }
-
-        private void stop() {
-            if (presentation != null) { try { presentation.dismiss(); } catch (Exception ignored) {} presentation = null; }
-            if (web != null) { web.destroy(); web = null; }
-            if (display != null) { display.release(); display = null; }
+        public void onDestroy() {
+            running = false;
+            sensors.unregisterListener(this);
+            Store.prefs(FluidoWallpaper.this).unregisterOnSharedPreferenceChangeListener(this);
+            handler.post(() -> { renderer.recycle(); thread.quitSafely(); });
+            super.onDestroy();
         }
     }
 }

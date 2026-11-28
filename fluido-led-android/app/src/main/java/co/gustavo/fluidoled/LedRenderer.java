@@ -1,0 +1,111 @@
+package co.gustavo.fluidoled;
+
+import android.graphics.Bitmap;
+import android.graphics.BlendMode;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.Build;
+
+/**
+ * Dibuja la pantalla de LEDs: unas pocas imágenes fijas (LEDs apagados, rejilla y brillo)
+ * más una imagen diminuta de cols x rows con el color de cada LED, escalada a pantalla.
+ */
+final class LedRenderer {
+    private Bitmap offGrid, grille, shine, small;
+    private int W, H, cols, rows;
+    private String led;
+    private final Paint nearest = new Paint();
+    private final Paint glow = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect dst = new Rect(), dstGlow = new Rect();
+
+    LedRenderer() {
+        nearest.setFilterBitmap(false);
+        if (Build.VERSION.SDK_INT >= 29) glow.setBlendMode(BlendMode.PLUS);
+        else glow.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+    }
+
+    void prepare(int w, int h, int cols, int rows, String led, boolean showOff, int offColor) {
+        recycle();
+        this.W = w; this.H = h; this.cols = cols; this.rows = rows; this.led = led;
+        small = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888);
+        offGrid = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        grille = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas co = new Canvas(offGrid), cg = new Canvas(grille);
+        co.drawColor(Color.BLACK);
+        cg.drawColor(Color.BLACK);
+        Paint clear = new Paint(Paint.ANTI_ALIAS_FLAG);
+        clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        Paint offP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int or = Color.red(offColor), og = Color.green(offColor), ob = Color.blue(offColor);
+        int light = Color.rgb(Math.min(255, (int) (or * 1.4f)), Math.min(255, (int) (og * 1.4f)), Math.min(255, (int) (ob * 1.4f)));
+        int dark = Color.rgb((int) (or * .55f), (int) (og * .55f), (int) (ob * .55f));
+        float cw = (float) w / cols, ch = (float) h / rows, m = Math.min(cw, ch);
+        boolean round = "redondo".equals(led);
+        if (round) {
+            shine = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        }
+        Canvas cs = round ? new Canvas(shine) : null;
+        Paint shineP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        RectF rf = new RectF();
+        for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
+            float cx = (x + .5f) * cw, cy = (y + .5f) * ch;
+            if ("pixel".equals(led)) {
+                float gap = Math.max(1, m * .06f);
+                rf.set(x * cw + gap / 2, y * ch + gap / 2, (x + 1) * cw - gap / 2, (y + 1) * ch - gap / 2);
+            } else if ("cuadrado".equals(led)) {
+                float a = m * .72f;
+                rf.set(cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2);
+            } else {
+                float r = m * .5f * .82f;
+                rf.set(cx - r, cy - r, cx + r, cy + r);
+            }
+            if (showOff) {
+                offP.setShader(new RadialGradient(cx - m * .12f, cy - m * .12f, m * .5f, light, dark, Shader.TileMode.CLAMP));
+                drawShape(co, rf, offP, m);
+            }
+            drawShape(cg, rf, clear, m);
+            if (round) {
+                float r = m * .4f, sx = cx - r * .3f, sy = cy - r * .35f;
+                shineP.setShader(new RadialGradient(sx, sy, r * .6f, 0x59FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                cs.drawCircle(sx, sy, r * .6f, shineP);
+            }
+        }
+        dst.set(0, 0, w, h);
+        int gx = Math.round(cw * .5f), gy = Math.round(ch * .5f);
+        dstGlow.set(-gx, -gy, w + gx, h + gy);
+    }
+
+    private void drawShape(Canvas c, RectF rf, Paint p, float m) {
+        if ("redondo".equals(led)) c.drawOval(rf, p);
+        else if ("cuadrado".equals(led)) c.drawRoundRect(rf, m * .1f, m * .1f, p);
+        else c.drawRect(rf, p);
+    }
+
+    void draw(Canvas c, int[] pixels, int glowPct) {
+        if (small == null) return;
+        small.setPixels(pixels, 0, cols, 0, 0, cols, rows);
+        c.drawBitmap(offGrid, 0, 0, null);
+        c.drawBitmap(small, null, dst, nearest);      // color de cada LED, en bloques
+        c.drawBitmap(grille, 0, 0, null);              // la rejilla negra recorta cada bloque a la forma del LED
+        if (glowPct > 0) {                             // resplandor suave por encima
+            glow.setAlpha(Math.min(255, glowPct * 255 / 100));
+            c.drawBitmap(small, null, dstGlow, glow);
+        }
+        if (shine != null) c.drawBitmap(shine, 0, 0, null);
+    }
+
+    void recycle() {
+        if (offGrid != null) offGrid.recycle();
+        if (grille != null) grille.recycle();
+        if (shine != null) shine.recycle();
+        if (small != null) small.recycle();
+        offGrid = grille = shine = small = null;
+    }
+}
