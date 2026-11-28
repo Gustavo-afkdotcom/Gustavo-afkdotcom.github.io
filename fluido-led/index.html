@@ -212,7 +212,7 @@ function save() {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 const [small, sctx] = mk(), [layer, lctx] = mk(), [offGrid, octx] = mk(), [mask, mctx] = mk(), [shine, shctx] = mk();
-let W, H, DPR, cols, rows, cw, ch, img;
+let W, H, VW, VH, DPR, cols, rows, cw, ch, img, xb, yb;
 
 // ================= Simulación =================
 let WW = 300, WH = 600;
@@ -713,7 +713,7 @@ function audioTick(now) {
 
 // ================= Toque =================
 let touch = null, pressTimer = 0, downAt = null, dragBody = null;
-const toWorld = (x, y) => [x * DPR / W * WW, y * DPR / H * WH];
+const toWorld = (x, y) => [x / innerWidth * WW, y / innerHeight * WH];
 function stir(x, y, dx, dy) {
   const r = 26, r2 = r * r;
   for (let i = 0; i < N; i++) {
@@ -724,7 +724,7 @@ function stir(x, y, dx, dy) {
 }
 let drawing = false, dTool = 'pen', dSize = 1, dLast = null;
 const tools = document.getElementById('tools');
-function ledAt(cx, cy) { return [Math.floor(cx * DPR / cw), Math.floor(cy * DPR / ch)]; }
+function ledAt(cx, cy) { return [Math.floor(cx / innerWidth * cols), Math.floor(cy / innerHeight * rows)]; }
 function paint(lx, ly) {
   const r = dSize, v = dTool === 'pen' ? 1 : 0;
   for (let y = ly - r; y <= ly + r; y++) for (let x = lx - r; x <= lx + r; x++) {
@@ -789,11 +789,15 @@ cv.addEventListener('pointermove', e => {
 let dens, dens2, spd, shp, fullLevel = 0, tClock = 0;
 function resize() {
   DPR = Q.has('app') ? 1 : Math.min(2, window.devicePixelRatio || 1);   // en la app: resolución 1x, mucho más rápido
-  W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR);
-  for (const c of [cv, layer, offGrid, mask, shine]) { c.width = W; c.height = H; }
+  VW = Math.round(innerWidth * DPR); VH = Math.round(innerHeight * DPR);
   cols = C.cols;
-  rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(H / (W / cols)));
+  rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(VH / (VW / cols)));
+  W = VW; H = VH;
+  for (const c of [cv, layer, offGrid, mask, shine]) { c.width = W; c.height = H; }
   cw = W / cols; ch = H / rows;
+  // Medir en qué píxel empieza cada celda cuando el navegador escala la imagen de colores (vecino más cercano).
+  // La rejilla de LEDs se dibuja con esos mismos bordes; si no coinciden aparecen líneas cada cierto número de filas.
+  xb = measureBounds(cols, W); yb = measureBounds(rows, H);
   small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows);
   const n = cols * rows;
   dens = new Float32Array(n); dens2 = new Float32Array(n); spd = new Float32Array(n); shp = new Float32Array(n);
@@ -802,39 +806,48 @@ function resize() {
   initSim(); drawStatic();
 }
 
-function sprite(drawFn) {
-  const c = document.createElement('canvas'); c.width = Math.ceil(cw); c.height = Math.ceil(ch);
-  drawFn(c.getContext('2d')); return c;
+function measureBounds(n, size) {
+  const src = document.createElement('canvas'); src.width = n; src.height = 1;
+  const sc = src.getContext('2d'), id = sc.createImageData(n, 1);
+  for (let i = 0; i < n; i++) { id.data[i * 4] = i & 255; id.data[i * 4 + 1] = i >> 8; id.data[i * 4 + 3] = 255; }
+  sc.putImageData(id, 0, 0);
+  const dst = document.createElement('canvas'); dst.width = size; dst.height = 1;
+  const dc = dst.getContext('2d'); dc.imageSmoothingEnabled = false; dc.drawImage(src, 0, 0, size, 1);
+  const px_ = dc.getImageData(0, 0, size, 1).data, b = new Int32Array(n + 1);
+  for (let i = 0; i <= n; i++) b[i] = Math.round(i * size / n);           // respaldo
+  let prev = -1;
+  for (let x = 0; x < size; x++) { const c = px_[x * 4] + px_[x * 4 + 1] * 256; if (c !== prev && c > prev && c < n) { b[c] = x; prev = c; } }
+  b[0] = 0; b[n] = size;
+  for (let i = 1; i < n; i++) if (b[i] <= b[i - 1]) b[i] = b[i - 1] + 1;  // siempre crecientes
+  return b;
 }
-function ledPath(g) {
-  const r = Math.min(cw, ch) * .5;
+function ledShape(g, L, T, R, B) {
+  const m = Math.min(cw, ch), cx = (L + R) / 2, cy = (T + B) / 2, cm = Math.min(R - L, B - T);
   g.beginPath();
-  if (C.led === 'redondo') g.arc(cw / 2, ch / 2, r * .82, 0, Math.PI * 2);
-  else if (C.led === 'cuadrado') { const a = Math.min(cw, ch) * .72; g.roundRect ? g.roundRect((cw - a) / 2, (ch - a) / 2, a, a, a * .14) : g.rect((cw - a) / 2, (ch - a) / 2, a, a); }
-  else { const gap = Math.max(1, Math.min(cw, ch) * .06); g.rect(gap / 2, gap / 2, cw - gap, ch - gap); }
+  if (C.led === 'redondo') g.arc(cx, cy, Math.max(.5, Math.min(m * .41, cm / 2 - .5)), 0, Math.PI * 2);
+  else if (C.led === 'cuadrado') { const a = Math.max(1, Math.min(m * .72, cm - 1)); g.roundRect ? g.roundRect(cx - a / 2, cy - a / 2, a, a, a * .14) : g.rect(cx - a / 2, cy - a / 2, a, a); }
+  else { const gap = Math.max(1, Math.round(m * .06)); g.rect(L, T, Math.max(1, R - L - gap), Math.max(1, B - T - gap)); }
 }
 function drawStatic() {
   const P = getPal(C.color);
   octx.fillStyle = '#000'; octx.fillRect(0, 0, W, H);
   mctx.clearRect(0, 0, W, H); shctx.clearRect(0, 0, W, H);
-  const on = sprite(g => { g.fillStyle = '#fff'; ledPath(g); g.fill(); });
-  const off = sprite(g => {
-    const [a, b, c] = P.off, cx = cw / 2, cy = ch / 2, r = Math.min(cw, ch) * .5;
-    const gr = g.createRadialGradient(cx - r * .25, cy - r * .25, 0, cx, cy, r);
-    gr.addColorStop(0, `rgb(${a * 1.4},${b * 1.4},${c * 1.4})`); gr.addColorStop(1, `rgb(${a * .55},${b * .55},${c * .55})`);
-    g.fillStyle = gr; ledPath(g); g.fill();
-  });
-  const sp = sprite(g => {
-    const r = Math.min(cw, ch) * .4, cx = cw / 2 - r * .3, cy = ch / 2 - r * .35;
-    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r * .6);
-    gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, cw, ch);
-  });
+  const [a, b, c] = P.off, light = `rgb(${a * 1.4},${b * 1.4},${c * 1.4})`, dark = `rgb(${a * .55},${b * .55},${c * .55})`;
+  const m = Math.min(cw, ch);
+  mctx.fillStyle = '#fff';
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const dx = Math.round(x * cw), dy = Math.round(y * ch);
-    if (C.off) octx.drawImage(off, dx, dy);
-    mctx.drawImage(on, dx, dy);
-    if (C.led === 'redondo') shctx.drawImage(sp, dx, dy);
+    const L = xb[x], R = xb[x + 1], T = yb[y], B = yb[y + 1], cx = (L + R) / 2, cy = (T + B) / 2;
+    if (C.off) {
+      const gr = octx.createRadialGradient(cx - m * .12, cy - m * .12, 0, cx, cy, m * .5);
+      gr.addColorStop(0, light); gr.addColorStop(1, dark);
+      octx.fillStyle = gr; ledShape(octx, L, T, R, B); octx.fill();
+    }
+    ledShape(mctx, L, T, R, B); mctx.fill();
+    if (C.led === 'redondo') {
+      const r = m * .4, sx = cx - r * .3, sy = cy - r * .35, gr = shctx.createRadialGradient(sx, sy, 0, sx, sy, r * .6);
+      gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      shctx.fillStyle = gr; shctx.fillRect(L, T, R - L, B - T);
+    }
   }
 }
 
@@ -1158,7 +1171,7 @@ setTimeout(() => {
   el.classList.remove('off'); clearTimeout(hintTimer); setTimeout(hideHint, 7000);
 }, 1500);
 
-window.addEventListener('resize', () => { const w = Math.round(innerWidth * DPR), hh = Math.round(innerHeight * DPR); if (w !== W || hh !== H) resize(); });
+window.addEventListener('resize', () => { const w = Math.round(innerWidth * DPR), hh = Math.round(innerHeight * DPR); if (w !== VW || hh !== VH) resize(); });
 resize();
 requestAnimationFrame(frame);
 }

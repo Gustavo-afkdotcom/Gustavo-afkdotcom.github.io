@@ -47,6 +47,12 @@ final class LedRenderer {
         int light = Color.rgb(Math.min(255, (int) (or * 1.4f)), Math.min(255, (int) (og * 1.4f)), Math.min(255, (int) (ob * 1.4f)));
         int dark = Color.rgb((int) (or * .55f), (int) (og * .55f), (int) (ob * .55f));
         float cw = (float) w / cols, ch = (float) h / rows, m = Math.min(cw, ch);
+        // Bordes de cada LED en píxeles enteros, con la misma regla con que la GPU escala la imagen de colores
+        // (vecino más cercano: el píxel x toma la celda floor((x + 0.5) * cols / w)). Si la rejilla usara bordes
+        // fraccionarios, cada cierto número de filas quedaría corrida 1 px y se verían líneas horizontales.
+        int[] xb = new int[cols + 1], yb = new int[rows + 1];
+        for (int i = 0; i <= cols; i++) xb[i] = Math.min(w, (int) Math.ceil(i * cw - .5f));
+        for (int j = 0; j <= rows; j++) yb[j] = Math.min(h, (int) Math.ceil(j * ch - .5f));
         boolean round = "redondo".equals(led);
         if (round) {
             shine = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -55,15 +61,16 @@ final class LedRenderer {
         Paint shineP = new Paint(Paint.ANTI_ALIAS_FLAG);
         RectF rf = new RectF();
         for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
-            float cx = (x + .5f) * cw, cy = (y + .5f) * ch;
+            float L = xb[x], Rr = xb[x + 1], Tt = yb[y], B = yb[y + 1];
+            float cx = (L + Rr) / 2f, cy = (Tt + B) / 2f, cm = Math.min(Rr - L, B - Tt);
             if ("pixel".equals(led)) {
-                float gap = Math.max(1, m * .06f);
-                rf.set(x * cw + gap / 2, y * ch + gap / 2, (x + 1) * cw - gap / 2, (y + 1) * ch - gap / 2);
+                int gap = Math.max(1, Math.round(m * .06f));
+                rf.set(L + 1, Tt + 1, Rr - Math.max(0, gap - 1), B - Math.max(0, gap - 1));
             } else if ("cuadrado".equals(led)) {
-                float a = m * .72f;
+                float a = Math.min(cm - 2, m * .72f);
                 rf.set(cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2);
             } else {
-                float r = m * .5f * .82f;
+                float r = Math.min(cm / 2f - 1, m * .5f * .82f);
                 rf.set(cx - r, cy - r, cx + r, cy + r);
             }
             if (showOff) {
