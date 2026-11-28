@@ -135,6 +135,12 @@
   <div class="sl"><span>Sensibilidad</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
   <div class="note">Solo en el fondo de pantalla, con una figura activa. Toques seguidos atrás (o sobre la figura): con 3 la figura se vuelve un péndulo que oscila a tu ritmo; con 4 o más se vuelve un pez que nada en círculos y persigue tu dedo. Cada toque detectado enciende un punto abajo de la pantalla.</div>
 
+  <div id="diag-box" style="display:none">
+    <h3>Diagnóstico (lo que el fondo está recibiendo)</h3>
+    <div class="note" id="diag" style="white-space:pre-line;font-size:13px;color:#c9d1d9;line-height:1.6"></div>
+    <div class="note">Prueba en la pantalla de inicio (toca el anillo y toca atrás) y vuelve aquí: los números deben subir.</div>
+  </div>
+
   <h2>Pantalla</h2>
   <div class="row"><button class="chip" id="t-gear">Mostrar botones ⚙ y ✎</button></div>
   <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
@@ -1006,8 +1012,25 @@ if (WP) setInterval(() => { if (!document.hidden) syncFromStore(); }, 2000);
 // ================= Panel =================
 const $ = id => document.getElementById(id);
 const panel = $('panel'), gear = $('gear');
-function openPanel() { buildPanel(); panel.classList.add('open'); hideHint(); }
-function closePanel() { panel.classList.remove('open'); }
+function showDiag() {
+  if (!window.FluidoApp || !window.FluidoApp.getDiag) return;
+  $('diag-box').style.display = '';
+  let d = null; try { d = JSON.parse(window.FluidoApp.getDiag() || 'null'); } catch (e) {}
+  if (!d) { $('diag').textContent = 'El fondo todavía no ha enviado datos. Ponlo como fondo de pantalla y ve a la pantalla de inicio un momento.'; return; }
+  const ago = Math.round((Date.now() - d.t) / 1000);
+  $('diag').textContent =
+    'Fondo: ' + (ago < 5 ? 'funcionando' : 'última señal hace ' + ago + ' s (se pausa cuando no está a la vista)') +
+    '\nFigura: ' + d.shape + ' (' + d.mode + ')' +
+    '\nToques de pantalla que llegan al fondo: ' + d.touch +
+    '\nAvisos de toque del lanzador: ' + d.cmd + (d.lastCmd ? ' (' + d.lastCmd + ')' : '') +
+    '\nToques contados sobre la figura: ' + d.fig +
+    '\nToques atrás detectados: ' + d.back +
+    '\nGolpe más fuerte reciente: ' + d.peak + ' m/s² (umbral ' + d.th + ')' +
+    '\nLecturas del sensor por segundo: ' + d.rate;
+}
+let diagTimer = 0;
+function openPanel() { buildPanel(); panel.classList.add('open'); hideHint(); showDiag(); clearInterval(diagTimer); diagTimer = setInterval(showDiag, 1000); }
+function closePanel() { panel.classList.remove('open'); clearInterval(diagTimer); }
 gear.addEventListener('click', () => panel.classList.contains('open') ? closePanel() : openPanel());
 $('b-close').addEventListener('click', closePanel);
 $('b-reset').addEventListener('click', () => initSim());

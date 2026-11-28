@@ -36,7 +36,21 @@ public class FluidoWallpaper extends WallpaperService {
         private SurfaceHolder holder;
         private int width, height;
         private volatile boolean visible, running, needConfig = true;
-        private long lastFrame;
+        private long lastFrame, lastDiag;
+        private int nTouch, nCommand, nBackTap, nFigureTap;
+        private String lastCommand = "";
+
+        /** Guarda lo que el fondo está recibiendo para que la app lo muestre (diagnóstico). */
+        private void writeDiag() {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
+                o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
+                o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 8);
+                Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
+            } catch (Exception ignored) {}
+        }
         private Cfg cfg;
 
         @Override
@@ -59,7 +73,7 @@ public class FluidoWallpaper extends WallpaperService {
         }
 
         @Override
-        public void onSharedPreferenceChanged(SharedPreferences p, String key) { needConfig = true; }
+        public void onSharedPreferenceChanged(SharedPreferences p, String key) { if (!Store.KEY_DIAG.equals(key)) needConfig = true; }
 
         @Override
         public void onVisibilityChanged(boolean v) {
@@ -101,6 +115,7 @@ public class FluidoWallpaper extends WallpaperService {
             float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
             lastFrame = now;
             sim.frame(ms);
+            if (now - lastDiag > 1000) { lastDiag = now; writeDiag(); }
             Canvas c = null;
             try {
                 c = holder.getSurface().lockHardwareCanvas();
@@ -123,7 +138,7 @@ public class FluidoWallpaper extends WallpaperService {
         public void onSensorChanged(SensorEvent e) {
             int type = e.sensor.getType();
             if (type == Sensor.TYPE_ACCELEROMETER) {
-                if (taps.feed(e.values[0], e.values[1], e.values[2], SystemClock.uptimeMillis())) sim.tap(SystemClock.uptimeMillis());
+                if (taps.feed(e.values[0], e.values[1], e.values[2], SystemClock.uptimeMillis())) { nBackTap++; sim.tap(SystemClock.uptimeMillis()); }
                 if (sensors.getDefaultSensor(Sensor.TYPE_GRAVITY) != null) return;   // la gravedad viene de su propio sensor
             }
             float x = e.values[0], y = e.values[1];
@@ -148,11 +163,12 @@ public class FluidoWallpaper extends WallpaperService {
         /** Respaldo: algunos lanzadores no reenvían el movimiento del dedo, solo avisan que hubo un toque. */
         @Override
         public Bundle onCommand(String action, int x, int y, int z, Bundle extras, boolean resultRequested) {
+            nCommand++; lastCommand = action;
             if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
                 boolean onFig = sim.onFigure(x, y);
                 sim.touchDown(x, y);
                 handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
-                if (onFig) sim.tap(SystemClock.uptimeMillis());   // sobre la figura cuenta para el péndulo y el pez
+                if (onFig) { nFigureTap++; sim.tap(SystemClock.uptimeMillis()); }   // sobre la figura cuenta para el péndulo y el pez
             }
             return null;
         }
@@ -160,6 +176,7 @@ public class FluidoWallpaper extends WallpaperService {
         @Override
         public void onTouchEvent(MotionEvent e) {
             lastRawTouch = SystemClock.uptimeMillis();
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) nTouch++;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY();
@@ -170,7 +187,7 @@ public class FluidoWallpaper extends WallpaperService {
                     sim.touchUp();
                     // respaldo: un toque corto sobre la figura cuenta igual que un toque atrás
                     if (downOnFigure && SystemClock.uptimeMillis() - downT < 300 && Math.hypot(e.getX() - downX, e.getY() - downY) < 40)
-                        sim.tap(SystemClock.uptimeMillis());
+                    { nFigureTap++; sim.tap(SystemClock.uptimeMillis()); }
                     break;
                 case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
             }

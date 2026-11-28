@@ -8,7 +8,7 @@ import org.json.JSONObject;
 /** Ajustes compartidos entre la app (página) y el fondo nativo. */
 final class Store {
     static final String PREFS = "fluido";
-    static final String KEY_CFG = "cfg", KEY_DRAW = "draw";
+    static final String KEY_CFG = "cfg", KEY_DRAW = "draw", KEY_DIAG = "diag";
 
     private Store() {}
 
