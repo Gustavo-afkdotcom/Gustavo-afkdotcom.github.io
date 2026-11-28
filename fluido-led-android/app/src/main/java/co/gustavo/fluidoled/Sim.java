@@ -82,7 +82,8 @@ public final class Sim {
     float BS = 40, BM = 1;
 
     // reloj
-    boolean ckOn; float ckRes = 3; int ckGw, ckGh; float[] ckD; String ckKey = "";
+    boolean ckOn; float ckRes = 1.5f;   // detalle fino: las esquinas no estrechan los pasos de la bola
+    int ckGw, ckGh; float[] ckD; String ckKey = "";
     boolean clockBottom = false;                          // en la pantalla de bloqueo la hora va abajo
     float[] holes = new float[0]; float holeHX, holeHY; // centros de los hoyos y medio tamaño de cada uno
     float colonX = -1, colonY = -1, colonH;              // punto de arriba de los dos puntos: ancla del hilo
@@ -654,7 +655,8 @@ public final class Sim {
             }
             for (int h = 0; h < holes.length; h += 2) {    // los hoyos: si la bola pasa por uno, cae
                 float dx = holes[h] - b.x, dy = holes[h + 1] - b.y;
-                if (Math.abs(dx) < holeHX * 1.3f && Math.abs(dy) < holeHY * 1.3f) { b.vx += dx * .04f; b.vy += dy * .04f; }
+                // atracción suave solo dentro de la celda del hoyo (antes jalaba a través de las paredes y la bola quedaba pegada)
+                if (Math.abs(dx) < holeHX * .95f && Math.abs(dy) < holeHY * .95f) { b.vx += dx * .015f; b.vy += dy * .015f; }
                 if (Math.abs(dx) < holeHX * .6f && Math.abs(dy) < holeHY * .6f) {
                     goalT = 1.8f; flash = 1;
                     b.x = b.hx0; b.y = b.hy0; b.vx = b.vy = 0; b.a = 0;
