@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setWallpaper() { runOnUiThread(MainActivity.this::openWallpaperPicker); }
         /** La página guarda aquí sus ajustes para que el fondo nativo los lea. */
         @JavascriptInterface public void saveConfig(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_CFG, json).apply(); }
+        @JavascriptInterface public void play() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GameActivity.class))); }
+        @JavascriptInterface public int getBest() { return Store.prefs(MainActivity.this).getInt(GameActivity.KEY_BEST, 0); }
         @JavascriptInterface public String getDiag() { return Store.prefs(MainActivity.this).getString(Store.KEY_DIAG, ""); }
         @JavascriptInterface public void saveDrawing(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_DRAW, json == null ? "" : json).apply(); }
     }

@@ -38,6 +38,7 @@ public class FluidoWallpaper extends WallpaperService {
         private int width, height;
         private volatile boolean visible, running, needConfig = true;
         private long lastFrame, lastDiag, lastLockCheck;
+        private int savedBest;
         private int nTouch, nCommand, nBackTap, nFigureTap;
         private String lastCommand = "";
 
@@ -48,7 +49,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 11);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 12);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -74,7 +75,7 @@ public class FluidoWallpaper extends WallpaperService {
         }
 
         @Override
-        public void onSharedPreferenceChanged(SharedPreferences p, String key) { if (!Store.KEY_DIAG.equals(key)) needConfig = true; }
+        public void onSharedPreferenceChanged(SharedPreferences p, String key) { if (!Store.KEY_DIAG.equals(key) && !GameActivity.KEY_BEST.equals(key)) needConfig = true; }
 
         @Override
         public void onVisibilityChanged(boolean v) {
@@ -109,6 +110,7 @@ public class FluidoWallpaper extends WallpaperService {
                 needConfig = false;
                 cfg = Store.load(FluidoWallpaper.this);
                 sim.configure(cfg, width, height);
+                sim.best = savedBest = Store.prefs(FluidoWallpaper.this).getInt(GameActivity.KEY_BEST, 0);
                 renderer.prepare(width, height, sim.cols, sim.rows, cfg.led, cfg.off != 0, sim.offColor());
                 taps.sens = cfg.tsens / 100f;
             }
@@ -116,6 +118,7 @@ public class FluidoWallpaper extends WallpaperService {
             float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
             lastFrame = now;
             sim.frame(ms);
+            if (sim.best > savedBest) { savedBest = sim.best; Store.prefs(FluidoWallpaper.this).edit().putInt(GameActivity.KEY_BEST, savedBest).apply(); }
             if (now - lastDiag > 1000) { lastDiag = now; writeDiag(); }
             if (now - lastLockCheck > 300) {      // en la pantalla de bloqueo la hora va abajo (arriba la tapan las notificaciones)
                 lastLockCheck = now;

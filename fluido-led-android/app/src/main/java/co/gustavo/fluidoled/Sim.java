@@ -87,6 +87,8 @@ public final class Sim {
     float[] holes = new float[0]; float holeHX, holeHY; // centros de los hoyos y medio tamaño de cada uno
     float colonX = -1, colonY = -1, colonH;              // punto de arriba de los dos puntos: ancla del hilo
     float goalT = 0;                                      // celebración al meter la bola
+    public int score = 0, best = 0;                       // bolas metidas en este minuto y récord
+    String scoreMinute = ""; boolean rehang;
     long fastStart = System.currentTimeMillis(), fastT0 = System.nanoTime();
 
     // dibujo
@@ -290,7 +292,7 @@ public final class Sim {
     public void buildClock(boolean force) {
         ckOn = C.clock != 0;
         if (!ckOn) { ckD = null; holes = new float[0]; colonX = -1; return; }
-        String txt = clockText(), key = txt + "|" + C.csize + "|" + WH + "|" + C.c24 + "|" + cols + "x" + rows + "|" + clockBottom;
+        String txt = clockText(), key = txt + "|" + C.holes + "|" + C.csize + "|" + WH + "|" + C.c24 + "|" + cols + "x" + rows + "|" + clockBottom;
         if (!force && key.equals(ckKey)) return;
         ckKey = key;
         int fw = 0; for (char ch : txt.toCharArray()) fw += FONT.get(ch)[0].length() + 1; fw -= 1;
@@ -303,12 +305,15 @@ public final class Sim {
         float y0 = Math.round((clockBottom ? WH * .86f - 7 * fpy : WH * .2f) / lh) * lh;
         float[] hl = new float[40]; int nh = 0;
         float[] boxes = new float[400]; int nbx = 0; float cx = x0;
-        for (char ch : txt.toCharArray()) {
+        int nTxt = txt.length();
+        for (int ci = 0; ci < nTxt; ci++) {
+            char ch = txt.charAt(ci);
+            boolean holeHere = "todos".equals(C.holes) || ("minutos".equals(C.holes) ? ci >= nTxt - 2 : ci == nTxt - 1);
             String[] g = FONT.get(ch);
             for (int r = 0; r < 7; r++) for (int c = 0; c < g[r].length(); c++) {
                 char k = g[r].charAt(c);
                 if (k == '1' && nbx < boxes.length - 1) { boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
-                if (k == 'H' && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
+                if (k == 'H' && holeHere && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
             }
             if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 2.5f * fpy; colonH = fpy * .5f; }
             cx += (g[0].length() + 1) * fpx;
@@ -654,6 +659,7 @@ public final class Sim {
                     goalT = 1.8f; flash = 1;
                     b.x = b.hx0; b.y = b.hy0; b.vx = b.vy = 0; b.a = 0;
                     creature = VUELTA; shrink = 1;          // ¡adentro! el anillo reaparece en su lugar
+                    score++; if (score > best) best = score; rehang = true;
                     break;
                 }
             }
@@ -662,7 +668,7 @@ public final class Sim {
         if (creature == VUELTA) {
             shrink = Math.max(0, shrink - sec / .9f);
             b.vx = b.vy = 0; b.a *= .9f;
-            if (shrink == 0) creature = IDLE;
+            if (shrink == 0) { creature = IDLE; if (rehang) { rehang = false; startPendulum(b, 1f); } }   // listo para otro tiro
             return;
         }
         if (creature == PENDULO) {
@@ -819,6 +825,7 @@ public final class Sim {
         flash *= .85f;
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
+        if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
         rasterize();
     }
 
@@ -848,6 +855,24 @@ public final class Sim {
         return c != null ? c : P.rainbow ? WHITE : P.mid;
     }
     static int clamp255(float v) { return v < 0 ? 0 : v > 255 ? 255 : (int) v; }
+
+    // marcador: números pequeños de 3x5 LEDs
+    static final String[] MINI = {"111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
+            "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111"};
+    byte[] overlay;
+    void miniText(String t, int x0, int y0, byte v) {
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c >= '0' && c <= '9') {
+                String g = MINI[c - '0'];
+                for (int r = 0; r < 5; r++) for (int q = 0; q < 3; q++) if (g.charAt(r * 3 + q) == '1') {
+                    int x = x0 + i * 4 + q, y = y0 + r;
+                    if (x >= 0 && y >= 0 && x < cols && y < rows) overlay[y * cols + x] = v;
+                }
+            }
+        }
+    }
+    boolean gameOn() { return ckOn && creatureBody() != null && (best > 0 || creature == PENDULO || creature == BALA || creature == VUELTA); }
 
     void rasterize() {
         int n = cols * rows;
@@ -894,6 +919,13 @@ public final class Sim {
         if (sat < 70) HC = rgb(255, 214, 0);   // reloj blanco o gris: hoyos amarillos
         float edge = Math.max(lw, lh) * .6f;
         int avail = 0, occ = 0;
+        if (overlay == null || overlay.length != n) overlay = new byte[n];
+        java.util.Arrays.fill(overlay, (byte) 0);
+        if (gameOn()) {                                   // puntaje de este minuto (izquierda) y récord (derecha)
+            String sc = String.valueOf(score), bs = String.valueOf(best);
+            miniText(sc, 2, 2, (byte) 1);
+            miniText(bs, cols - 2 - bs.length() * 4 + 1, 2, (byte) 2);
+        }
         for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
             float v = dens[id] / fl;
             float b = (v - .22f) / .45f; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
@@ -940,6 +972,8 @@ public final class Sim {
                     int[] K = burst >= 4 || dotsTwo ? CC : SC; r = K[0]; g = K[1]; bl = K[2]; b = Math.min(1, tapShow);
                 }
             }
+            if (overlay[id] == 1) { r = HC[0]; g = HC[1]; bl = HC[2]; b = 1; }
+            else if (overlay[id] == 2) { r = 210; g = 210; bl = 210; b = .55f; }
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
             if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }
         }

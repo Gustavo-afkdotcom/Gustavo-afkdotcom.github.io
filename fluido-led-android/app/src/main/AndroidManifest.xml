@@ -19,6 +19,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".GameActivity"
+            android:exported="true"
+            android:label="Fluido LED · Juego"
+            android:icon="@mipmap/ic_launcher"
+            android:screenOrientation="portrait"
+            android:taskAffinity="co.gustavo.fluidoled.juego"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".FluidoWallpaper"
             android:exported="true"

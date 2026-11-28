@@ -4,6 +4,7 @@ package co.gustavo.fluidoled;
 public final class Cfg {
     public String fluid = "agua", color = "cian", color2 = "ambar", led = "redondo";
     public String shape = "ninguna", mode = "flota", scolor = "blanco", ccolor = "blanco", hg = "off";
+    public String holes = "ultimo";   // dificultad: ultimo (difícil), minutos (media), todos (fácil)
     public int mix = 0, off = 1, glow = 45, cols = 34, rows = 0, fill = 55, grav = 100;
     public int nshapes = 1, size = 30, clock = 0, c24 = 1, csize = 70, flow = 8, fast = 0, tsens = 100;
 

@@ -30,6 +30,7 @@ final class Store {
                 c.scolor = o.optString("scolor", c.scolor);
                 c.ccolor = o.optString("ccolor", o.optString("scolor", c.ccolor));
                 c.hg = o.optString("hg", c.hg);
+                c.holes = o.optString("holes", c.holes);
                 c.mix = o.optInt("mix", c.mix);
                 c.off = o.optInt("off", c.off);
                 c.glow = o.optInt("glow", c.glow);

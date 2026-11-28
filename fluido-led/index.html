@@ -131,13 +131,18 @@
   <div class="sl"><span>Sensibilidad</span><input id="s-asens" type="range" min="20" max="200" step="10"><span id="v-asens"></span></div>
   <div class="note">El fluido salta con los golpes graves de la música. El micrófono se pide cada vez que abres la página.</div>
 
-  <h2>Gestos (en el fondo de pantalla)</h2>
-  <div class="note">Con una figura activa, en la pantalla de inicio:<br>
-  · 3 toques con <b>un dedo</b>: sale un hilo desde el punto de arriba de los dos puntos de la hora y la figura queda colgando como péndulo.<br>
-  · Jálala del hilo y suéltala: sale disparada como un píxel. Inclina el cel para moverla por los números, como un laberinto, hasta meterla en un hoyo (los LEDs que palpitan dentro de cada número).<br>
-  · 3 toques con <b>dos dedos</b>: se vuelve un pez que nada en círculos y persigue tu dedo.<br>
-  · Toques atrás del cel: 3 = péndulo, 4 o más = pez.<br>
-  En la pantalla de bloqueo la hora se muestra abajo para que no la tapen las notificaciones.</div>
+  <h2>Juego</h2>
+  <div id="play-box" style="display:none">
+    <div class="row"><button class="btn main" id="b-play" style="flex-basis:100%">Jugar</button></div>
+    <div class="note" id="best-note"></div>
+  </div>
+  <div class="note">Mete la bola en el hoyo del número que cambia cada minuto. Cada bola que metas antes de que cambie el minuto suma un punto; al cambiar, el contador vuelve a cero. Tu mejor minuto queda como récord (arriba a la derecha).<br>
+  · 3 toques con <b>un dedo</b>: la figura cuelga de un hilo desde los dos puntos de la hora.<br>
+  · Jálala y suéltala: sale como un píxel. Inclina el cel para llevarla por los números, como un laberinto, hasta un hoyo (los LEDs que palpitan). Después de cada acierto vuelve a colgar del hilo para el siguiente tiro.<br>
+  · 3 toques con <b>dos dedos</b>: se vuelve un pez que nada y persigue tu dedo.<br>
+  · Toques atrás del cel: 3 = hilo, 4 o más = pez.<br>
+  En la pantalla de bloqueo la hora va abajo para que no la tapen las notificaciones.</div>
+  <h3>Dificultad</h3><div class="row" id="o-holes"></div>
   <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
   <div id="diag-box" style="display:none">
@@ -198,11 +203,12 @@ function getPal(k) {
   return palCache[k] = {deep: c.map(v => v * .32), mid: c, hi: mx(c, [255, 255, 255], .72), off: c.map(v => Math.round(v * .09 + 10))};
 }
 const colorCss = k => SWATCH[k] && !SWATCH[k].startsWith('conic') ? SWATCH[k] : isHex(k) ? k : k === 'arcoiris' ? '#f3f' : '#aaa';
+const HOLES = {ultimo:'Difícil: un hoyo (último dígito)', minutos:'Media: dos hoyos (minutos)', todos:'Fácil: un hoyo en cada número'};
 const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
 const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'blanco', clock:0, c24:1, csize:70, ccolor:'blanco', asens:100, tsens:100, holes:'ultimo', gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
@@ -214,7 +220,7 @@ if (Q.has('scolor') && !Q.has('ccolor') && Q.has('clock')) C.ccolor = Q.get('sco
 for (const k in DEF) if (typeof DEF[k] === 'number' && !isFinite(C[k])) C[k] = DEF[k];
 if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color] && !isHex(C.color)) C.color = DEF.color; if (!PALS[C.color2] && !isHex(C.color2)) C.color2 = DEF.color2;
 if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
-if (!MODES[C.mode]) C.mode = DEF.mode; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
+if (!MODES[C.mode]) C.mode = DEF.mode; if (!HOLES[C.holes]) C.holes = DEF.holes; if (!HGM[C.hg]) C.hg = DEF.hg; if (!(C.scolor in SCOLORS) && !isHex(C.scolor)) C.scolor = DEF.scolor;
 if (!(C.ccolor in SCOLORS) && !isHex(C.ccolor)) C.ccolor = DEF.ccolor;
 C.nshapes = Math.min(4, Math.max(1, C.nshapes | 0));
 function save() {
@@ -1188,6 +1194,12 @@ function buildPanel() {
   slider('csize', v => v + '%', () => buildClock(true));
   slider('asens', v => v + '%');
   slider('tsens', v => v + '%');
+  chips('o-holes', HOLES, 'holes', () => {});
+  if (window.FluidoApp && window.FluidoApp.play) {
+    $('play-box').style.display = '';
+    let b = 0; try { b = window.FluidoApp.getBest(); } catch (e) {}
+    $('best-note').textContent = b > 0 ? 'Récord: ' + b + (b === 1 ? ' bola' : ' bolas') + ' en un minuto.' : 'Aún no tienes récord.';
+  }
   toggle('t-off', 'off', drawStatic);
   toggle('t-clock', 'clock', () => initSim());
   toggle('t-c24', 'c24', () => buildClock(true));
@@ -1209,6 +1221,7 @@ const APP = typeof window.FluidoApp !== 'undefined';
 if (APP) {
   $('app-acts').style.display = ''; $('app-note').style.display = '';
   $('b-wall').addEventListener('click', () => { try { window.FluidoApp.setWallpaper(); } catch (e) {} });
+  $('b-play').addEventListener('click', () => { save(); try { window.FluidoApp.play(); } catch (e) {} });
 }
 snapshotStore();
 if (APP) { save(); try { const d = store && store.getItem('fluidoLedDraw'); window.FluidoApp.saveDrawing(d || ''); } catch (e) {} }
