@@ -6,83 +6,196 @@
 <meta name="theme-color" content="#000000">
 <title>Fluido LED</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
   canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
-  #hint{position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);font:500 13px/1.4 system-ui,sans-serif;color:#9aa;letter-spacing:.04em;
-        background:rgba(10,12,14,.75);border:1px solid #223;padding:10px 16px;border-radius:999px;transition:opacity .8s;pointer-events:none;max-width:84vw;text-align:center;border-radius:18px}
+  #hint{position:fixed;left:50%;bottom:calc(6vh + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:13px;line-height:1.4;color:#bcc;
+        background:rgba(10,12,14,.8);border:1px solid #2a3038;padding:10px 16px;border-radius:18px;transition:opacity .8s;pointer-events:none;max-width:84vw;text-align:center}
   #hint.off{opacity:0}
+  #gear{position:fixed;top:calc(14px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.15);
+        background:rgba(0,0,0,.45);color:#ddd;font-size:22px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  #gear.hide{display:none}
+  #panel{position:fixed;left:0;right:0;bottom:0;max-height:72vh;overflow-y:auto;background:rgba(14,16,20,.94);color:#e8ecef;border-top:1px solid #2a3038;
+        border-radius:20px 20px 0 0;padding:6px 18px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .3s ease;
+        backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);touch-action:pan-y;font-size:15px}
+  #panel.open{transform:none}
+  #panel .grab{width:40px;height:4px;border-radius:2px;background:#444;margin:6px auto 10px}
+  #panel h3{font-size:12px;font-weight:600;color:#8a949e;margin:16px 0 8px;letter-spacing:.02em}
+  .row{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid #333a42;background:#1b1f25;color:#dfe5ea;border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer;min-height:38px}
+  .chip.on{background:#ff7a1a;border-color:#ff7a1a;color:#111;font-weight:600}
+  .sw{width:38px;height:38px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+  .sw.on{border-color:#fff;box-shadow:0 0 0 2px #ff7a1a}
+  .sl{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:10px;margin:6px 0}
+  .sl span:last-child{text-align:right;color:#aab;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:#ff7a1a;height:28px}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .btn{flex:1;min-width:120px;min-height:44px;border-radius:12px;border:1px solid #333a42;background:#1b1f25;color:#eee;font-size:15px;cursor:pointer}
+  .btn.main{background:#ff7a1a;border-color:#ff7a1a;color:#111;font-weight:600}
+  .note{font-size:12px;color:#7f8a94;margin-top:6px}
+  #toast{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);background:#ff7a1a;color:#111;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none}
+  #toast.show{opacity:1}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">Inclina el cel · toca para agitar · doble toque cambia color</div>
+<button id="gear" aria-label="Ajustes">⚙</button>
+<div id="hint">Inclina el cel · arrastra la figura · mantén presionado o usa ⚙ para ajustes</div>
+<div id="toast"></div>
+<div id="panel" aria-label="Ajustes">
+  <div class="grab"></div>
+  <h3>Fluido</h3><div class="row" id="o-fluid"></div>
+  <h3>Color</h3><div class="row" id="o-color"></div>
+  <h3>LEDs</h3><div class="row" id="o-led"></div>
+  <div class="sl"><span>Columnas</span><input id="s-cols" type="range" min="10" max="64" step="1"><span id="v-cols"></span></div>
+  <div class="sl"><span>Filas</span><input id="s-rows" type="range" min="0" max="140" step="1"><span id="v-rows"></span></div>
+  <div class="sl"><span>Resplandor</span><input id="s-glow" type="range" min="0" max="100" step="1"><span id="v-glow"></span></div>
+  <div class="row" style="margin-top:6px"><button class="chip" id="t-off">LEDs apagados visibles</button></div>
+  <h3>Cantidad y movimiento</h3>
+  <div class="sl"><span>Cantidad</span><input id="s-fill" type="range" min="10" max="80" step="1"><span id="v-fill"></span></div>
+  <div class="sl"><span>Gravedad</span><input id="s-grav" type="range" min="20" max="250" step="5"><span id="v-grav"></span></div>
+  <h3>Figura</h3><div class="row" id="o-shape"></div>
+  <h3>Comportamiento de la figura</h3><div class="row" id="o-mode"></div>
+  <div class="sl"><span>Tamaño</span><input id="s-size" type="range" min="10" max="80" step="1"><span id="v-size"></span></div>
+  <h3>Color de la figura</h3><div class="row" id="o-scolor"></div>
+  <div class="row" style="margin-top:14px"><button class="chip" id="t-gear">Mostrar botón ⚙</button></div>
+  <div class="note">Sin el botón, mantén presionada la pantalla para abrir los ajustes.</div>
+  <div class="acts">
+    <button class="btn" id="b-reset">Reiniciar fluido</button>
+    <button class="btn" id="b-link">Copiar enlace</button>
+    <button class="btn main" id="b-close">Listo</button>
+  </div>
+</div>
 <script>
-(() => {
+{
 'use strict';
 
-// ---------- Parámetros (se pueden cambiar por URL: ?p=ambar&cols=28&fill=0.4) ----------
-const Q = new URLSearchParams(location.search);
-const PALETTES = {
-  cian:    {deep:[0,60,140],   mid:[0,190,255],  hi:[220,255,255], off:[18,26,34]},
-  ambar:   {deep:[120,30,0],   mid:[255,120,0],  hi:[255,235,170], off:[30,20,14]},
-  verde:   {deep:[0,70,20],    mid:[40,255,90],  hi:[220,255,220], off:[14,28,18]},
-  magenta: {deep:[80,0,110],   mid:[255,40,170], hi:[255,220,250], off:[30,16,30]},
-  lava:    {deep:[110,0,0],    mid:[255,60,0],   hi:[255,240,120], off:[30,14,12]},
+// ================= Catálogos =================
+const FLUIDS = {
+  agua:     {name:'Agua',     g:1,    rest:1.6, k:.06, kn:.12, visc:.03, minP:-1e9, damp:.999, foam:1,  color:'cian'},
+  miel:     {name:'Miel',     g:.9,   rest:1.8, k:.05, kn:.10, visc:.45, minP:-1e9, damp:.995, foam:.3, color:'ambar'},
+  mercurio: {name:'Mercurio', g:1.2,  rest:2.3, k:.08, kn:.12, visc:.06, minP:-1e9, damp:.999, foam:.8, color:'plata'},
+  slime:    {name:'Slime',    g:.9,   rest:2.2, k:.06, kn:.10, visc:.65, minP:-1e9, damp:.995, foam:.2, color:'verde'},
+  arena:    {name:'Arena',    g:1,    rest:1.4, k:.08, kn:.16, visc:.55, minP:0,    damp:.98,  foam:0,  color:'arena'},
+  gas:      {name:'Humo',     g:-.35, rest:1.0, k:.03, kn:.06, visc:.15, minP:0,    damp:.985, foam:.5, color:'magenta'},
 };
-const NAMES = Object.keys(PALETTES);
-let store = null; try { store = window.localStorage; } catch(e) {}
-let palIdx = Math.max(0, NAMES.indexOf(Q.get('p') || (store && (()=>{try{return store.getItem('fluidoLedPal')}catch(e){return null}})()) || 'cian'));
-const COLS = Math.min(48, Math.max(12, +Q.get('cols') || 34));
-const FILL = Math.min(0.75, Math.max(0.1, +Q.get('fill') || 0.6));
+const PALS = {
+  cian:    {deep:[0,60,140],  mid:[0,190,255],  hi:[220,255,255], off:[18,26,34]},
+  ambar:   {deep:[120,30,0],  mid:[255,120,0],  hi:[255,235,170], off:[30,20,14]},
+  verde:   {deep:[0,70,20],   mid:[40,255,90],  hi:[220,255,220], off:[14,28,18]},
+  magenta: {deep:[80,0,110],  mid:[255,40,170], hi:[255,220,250], off:[30,16,30]},
+  lava:    {deep:[110,0,0],   mid:[255,60,0],   hi:[255,240,120], off:[30,14,12]},
+  plata:   {deep:[50,58,70],  mid:[170,182,196],hi:[255,255,255], off:[22,24,28]},
+  arena:   {deep:[110,60,15], mid:[230,175,85], hi:[255,240,200], off:[28,22,16]},
+  blanco:  {deep:[90,80,60],  mid:[255,236,200],hi:[255,255,255], off:[24,22,20]},
+  arcoiris:{deep:[0,0,0],     mid:[0,0,0],      hi:[255,255,255], off:[22,22,26], rainbow:true},
+};
+const SWATCH = {cian:'#00beff',ambar:'#ff7800',verde:'#28ff5a',magenta:'#ff28aa',lava:'#ff3c00',plata:'#aab6c4',arena:'#e6af55',blanco:'#ffecc8',arcoiris:'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)'};
+const LEDS = {redondo:'Redondo', cuadrado:'Cuadrado', pixel:'Píxel'};
+const SHAPES = {ninguna:'Ninguna', circulo:'Círculo', cuadro:'Cuadrado', corazon:'Corazón', estrella:'Estrella', triangulo:'Triángulo', anillo:'Anillo'};
+const MODES = {flota:'Flota', hunde:'Se hunde', fijo:'Obstáculo fijo', recipiente:'Recipiente (fluido adentro)'};
+const SCOLORS = {blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
+const SCOL_SW = {blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
-// ---------- Canvas ----------
-const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
-const small = document.createElement('canvas'); const sctx = small.getContext('2d');
-const layer = document.createElement('canvas'); const lctx = layer.getContext('2d');
-const offGrid = document.createElement('canvas'); const octx = offGrid.getContext('2d');
-const mask = document.createElement('canvas'); const mctx = mask.getContext('2d');
-const shine = document.createElement('canvas'); const shctx = shine.getContext('2d');
+const DEF = {fluid:'agua', color:'cian', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100, shape:'ninguna', mode:'flota', size:30, scolor:'blanco', gear:1};
+let C = Object.assign({}, DEF);
+let store = null; try { store = window.localStorage; } catch (e) {}
+try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) Object.assign(C, sv); } catch (e) {}
+const Q = new URLSearchParams(location.search);
+for (const k in DEF) if (Q.has(k)) C[k] = typeof DEF[k] === 'number' ? +Q.get(k) : Q.get(k);
+if (Q.has('p')) C.color = Q.get('p');
+if (!FLUIDS[C.fluid]) C.fluid = DEF.fluid; if (!PALS[C.color]) C.color = DEF.color;
+if (!LEDS[C.led]) C.led = DEF.led; if (!SHAPES[C.shape]) C.shape = DEF.shape;
+if (!MODES[C.mode]) C.mode = DEF.mode; if (!(C.scolor in SCOLORS)) C.scolor = DEF.scolor;
+function save() { try { store && store.setItem('fluidoLed2', JSON.stringify(C)); } catch (e) {} }
 
-let W, H, DPR, rows, pitch, ox, oy, img;
+// ================= Canvas =================
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+const [small, sctx] = mk(), [layer, lctx] = mk(), [offGrid, octx] = mk(), [mask, mctx] = mk(), [shine, shctx] = mk();
+let W, H, DPR, cols, rows, cw, ch, img;   // cw/ch: tamaño de LED en px de pantalla (dispositivo)
 
-// ---------- Simulación (fluido de partículas, relajación de doble densidad) ----------
-const S = 10;               // unidades de mundo por LED
-const h = 13;               // radio de interacción
-const REST = 1.6, K = 0.06, KN = 0.12;
-const GMAG = 0.32;          // gravedad por paso
-const SUB = 2;
-let WW, WH, N = 0;
-let px, py, vx, vy, ox_, oy_;
-let gx = 0, gy = GMAG;
+// ================= Simulación =================
+const WW = 300; let WH = 600;
+const h = 13, GMAG = 0.32, SUB = 2, PR = 2.2, SPACING = 6.2;
+let N = 0, px, py, vx, vy, ox_, oy_, avx, avy;
+let gx = 0, gy = GMAG, sgx = 0, sgy = GMAG;
 let gridCols, gridRows, cellStart, cellCount, cellIdx, pCell;
+let F = FLUIDS[C.fluid];
+
+// figura (cuerpo rígido)
+const B = {on:false, x:0, y:0, vx:0, vy:0, a:0, w:0, s:40, M:1, drag:false, tx:0, ty:0};
+
+const dot2 = (x, y) => x * x + y * y;
+function sdfLocal(x, y, s) {
+  switch (C.shape) {
+    case 'circulo': return Math.hypot(x, y) - s;
+    case 'cuadro': { const b = s * .86, dx = Math.abs(x) - b, dy = Math.abs(y) - b;
+      return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0); }
+    case 'anillo': return Math.abs(Math.hypot(x, y) - s * .78) - s * .22;
+    case 'corazon': { const sc = s * 1.75; let X = Math.abs(x / sc), Y = -y / sc + .55;
+      let d;
+      if (Y + X > 1) d = Math.sqrt(dot2(X - .25, Y - .75)) - Math.SQRT2 / 4;
+      else { const m = .5 * Math.max(X + Y, 0); d = Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * Math.sign(X - Y); }
+      return d * sc; }
+    case 'estrella': { const r = s, rf = .45, k1x = .809016994375, k1y = -.587785252292, k2x = -k1x, k2y = k1y;
+      let X = Math.abs(x), Y = -y;
+      let t = 2 * Math.max(k1x * X + k1y * Y, 0); X -= t * k1x; Y -= t * k1y;
+      t = 2 * Math.max(k2x * X + k2y * Y, 0); X -= t * k2x; Y -= t * k2y;
+      X = Math.abs(X); Y -= r;
+      const bax = rf * -k1y * r, bay = rf * k1x * r - r;
+      const hh = Math.min(Math.max((X * bax + Y * bay) / (bax * bax + bay * bay), 0), 1);
+      return Math.hypot(X - bax * hh, Y - bay * hh) * Math.sign(Y * bax - X * bay); }
+    case 'triangulo': { const r = s * .95, k = Math.sqrt(3); let X = Math.abs(x) - r, Y = -y + r / k - r * .2;
+      if (X + k * Y > 0) { const nx = (X - k * Y) / 2, ny = (-k * X - Y) / 2; X = nx; Y = ny; }
+      X -= Math.min(Math.max(X, -2 * r), 0); return -Math.hypot(X, Y) * Math.sign(Y); }
+  }
+  return 1e9;
+}
+function sdfWorld(x, y) {
+  const dx = x - B.x, dy = y - B.y, c = Math.cos(-B.a), s = Math.sin(-B.a);
+  return sdfLocal(dx * c - dy * s, dx * s + dy * c, B.s);
+}
+const SHAPE_AREA = {circulo:Math.PI, cuadro:2.96, anillo:2.14, corazon:2.4, estrella:1.15, triangulo:1.25};
+const isContainer = () => B.on && C.mode === 'recipiente';
+const isDynamic = () => B.on && (C.mode === 'flota' || C.mode === 'hunde');
 
 function initSim() {
-  WW = COLS * S; WH = rows * S;
-  const area = WW * WH * FILL;
-  N = Math.min(2600, Math.round(area / (S * S) * 1.6));
-  px = new Float32Array(N); py = new Float32Array(N);
-  vx = new Float32Array(N); vy = new Float32Array(N);
-  ox_ = new Float32Array(N); oy_ = new Float32Array(N);
-  // llenar desde abajo
-  const perRow = Math.floor(WW / (S * 0.62));
-  for (let i = 0; i < N; i++) {
-    const r = Math.floor(i / perRow), c = i % perRow;
-    px[i] = 4 + c * (WW - 8) / perRow + (Math.random() - .5);
-    py[i] = WH - 4 - r * S * 0.62;
+  F = FLUIDS[C.fluid];
+  WH = WW * H / W;
+  B.on = C.shape !== 'ninguna';
+  B.s = C.size / 100 * WW * .5;
+  B.x = WW / 2; B.y = isContainer() ? WH * .5 : WH * .38; B.vx = B.vy = B.w = 0; B.a = 0;
+  const shapeArea = B.on ? SHAPE_AREA[C.shape] * B.s * B.s : 0;
+  const per = SPACING * SPACING * 1.6;
+  const fillA = isContainer() ? shapeArea * C.fill / 100 * 1.25 : WW * WH * C.fill / 100;
+  N = Math.min(3200, Math.max(60, Math.round(fillA / per)));
+  const n0 = N / Math.max(1, fillA);
+  B.M = Math.max(5, shapeArea * n0 * (C.mode === 'hunde' ? 2.2 : .45));
+  px = new Float32Array(N); py = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
+  ox_ = new Float32Array(N); oy_ = new Float32Array(N); avx = new Float32Array(N); avy = new Float32Array(N);
+  // colocar partículas desde abajo (o dentro del recipiente)
+  let n = 0;
+  const up = F.g < 0;
+  for (let r = 0; n < N && r < 2000; r++) {
+    const y = up ? 4 + r * SPACING : WH - 4 - r * SPACING;
+    if (y < 2 || y > WH - 2) break;
+    for (let x = 4 + (r % 2) * SPACING / 2; x < WW - 3 && n < N; x += SPACING) {
+      if (B.on) { const d = sdfWorld(x, y); if (isContainer() ? d > -PR * 2 : d < PR * 2) continue; }
+      px[n] = x + (Math.random() - .5) * .5; py[n] = y; n++;
+    }
   }
+  N = n;
   gridCols = Math.ceil(WW / h) + 1; gridRows = Math.ceil(WH / h) + 1;
-  cellStart = new Int32Array(gridCols * gridRows + 1);
-  cellCount = new Int32Array(gridCols * gridRows);
+  cellStart = new Int32Array(gridCols * gridRows + 1); cellCount = new Int32Array(gridCols * gridRows);
   cellIdx = new Int32Array(N); pCell = new Int32Array(N);
+  fullLevel = 0;
 }
 
 function buildGrid() {
   cellCount.fill(0);
   for (let i = 0; i < N; i++) {
     let cx = (px[i] / h) | 0, cy = (py[i] / h) | 0;
-    if (cx < 0) cx = 0; else if (cx >= gridCols) cx = gridCols - 1;
-    if (cy < 0) cy = 0; else if (cy >= gridRows) cy = gridRows - 1;
+    cx = cx < 0 ? 0 : cx >= gridCols ? gridCols - 1 : cx; cy = cy < 0 ? 0 : cy >= gridRows ? gridRows - 1 : cy;
     const c = cy * gridCols + cx; pCell[i] = c; cellCount[c]++;
   }
   let s = 0;
@@ -92,21 +205,35 @@ function buildGrid() {
 }
 
 const nb = new Int32Array(256), nq = new Float32Array(256), ndx = new Float32Array(256), ndy = new Float32Array(256);
-
 function step(dt) {
-  const R = 2.2;
+  const fg = F.g, damp = F.damp;
   for (let i = 0; i < N; i++) {
-    vx[i] += gx * dt; vy[i] += gy * dt;
-    vx[i] *= 0.999; vy[i] *= 0.999;
+    vx[i] = (vx[i] + gx * fg * dt) * damp; vy[i] = (vy[i] + gy * fg * dt) * damp;
     ox_[i] = px[i]; oy_[i] = py[i];
     px[i] += vx[i] * dt; py[i] += vy[i] * dt;
   }
+  // cuerpo rígido: integrar
+  if (B.on) {
+    const pbx = B.x, pby = B.y;
+    if (B.drag) {
+      let dx = (B.tx - B.x) * .35, dy = (B.ty - B.y) * .35; const m = Math.hypot(dx, dy);
+      if (m > 3) { dx *= 3 / m; dy *= 3 / m; }
+      B.x += dx; B.y += dy; B.vx = dx / dt; B.vy = dy / dt;
+    } else if (isDynamic()) {
+      B.vx = (B.vx + gx * dt) * .997; B.vy = (B.vy + gy * dt) * .997;
+      const m = Math.hypot(B.vx, B.vy); if (m > 7) { B.vx *= 7 / m; B.vy *= 7 / m; }
+      B.x += B.vx * dt; B.y += B.vy * dt; B.a += B.w * dt; B.w *= .985;
+    } else { B.vx = B.vy = 0; }
+    const R = B.s * (C.shape === 'cuadro' ? 1.15 : 1.0);
+    if (B.x < R) { B.x = R; B.vx = Math.abs(B.vx) * .4; } else if (B.x > WW - R) { B.x = WW - R; B.vx = -Math.abs(B.vx) * .4; }
+    if (B.y < R) { B.y = R; B.vy = Math.abs(B.vy) * .4; } else if (B.y > WH - R) { B.y = WH - R; B.vy = -Math.abs(B.vy) * .4; }
+  }
   buildGrid();
-  const dt2 = dt * dt;
+  const dt2 = dt * dt, K = F.k, KN = F.kn, REST = F.rest, minP = F.minP;
   for (let i = 0; i < N; i++) {
     const xi = px[i], yi = py[i];
     const c = pCell[i], cx = c % gridCols, cy = (c / gridCols) | 0;
-    let rho = 0, rhoN = 0, n = 0;
+    let rho = 0, rhoN = 0, n = 0, sw = 0, svx = 0, svy = 0;
     for (let yy = cy - 1; yy <= cy + 1; yy++) {
       if (yy < 0 || yy >= gridRows) continue;
       for (let xx = cx - 1; xx <= cx + 1; xx++) {
@@ -114,201 +241,252 @@ function step(dt) {
         const cc = yy * gridCols + xx;
         for (let k = cellStart[cc], e = cellStart[cc + 1]; k < e; k++) {
           const j = cellIdx[k]; if (j === i) continue;
-          const dx = px[j] - xi, dy = py[j] - yi;
-          const d2 = dx * dx + dy * dy;
+          const dx = px[j] - xi, dy = py[j] - yi, d2 = dx * dx + dy * dy;
           if (d2 >= h * h || n >= 256) continue;
           const d = Math.sqrt(d2) + 1e-6, q = 1 - d / h;
           rho += q * q; rhoN += q * q * q;
+          sw += q; svx += q * vx[j]; svy += q * vy[j];
           nb[n] = j; nq[n] = q; ndx[n] = dx / d; ndy[n] = dy / d; n++;
         }
       }
     }
-    const P = K * (rho - REST), PN = KN * rhoN;
+    if (sw > 0) { avx[i] = svx / sw; avy[i] = svy / sw; } else { avx[i] = vx[i]; avy[i] = vy[i]; }
+    let P = K * (rho - REST); if (P < minP) P = minP;
+    const PN = KN * rhoN;
     let sx = 0, sy = 0;
     for (let m = 0; m < n; m++) {
-      const q = nq[m];
-      const D = dt2 * (P * q + PN * q * q) * 0.5 * h;
-      const ddx = ndx[m] * D, ddy = ndy[m] * D;
-      const j = nb[m];
-      px[j] += ddx; py[j] += ddy;
-      sx -= ddx; sy -= ddy;
+      const q = nq[m], D = dt2 * (P * q + PN * q * q) * .5 * h;
+      const ddx = ndx[m] * D, ddy = ndy[m] * D, j = nb[m];
+      px[j] += ddx; py[j] += ddy; sx -= ddx; sy -= ddy;
     }
     px[i] += sx; py[i] += sy;
   }
+  // colisiones con la figura
+  let bdx = 0, bdy = 0, bda = 0;
+  if (B.on) {
+    const cont = isContainer(), dyn = isDynamic() && !B.drag;
+    const share = dyn ? (1 / B.M) / (1 + 1 / B.M) : 0, shareP = 1 - share;
+    const lim = B.s * 1.6 + 4;
+    for (let i = 0; i < N; i++) {
+      if (!cont && (Math.abs(px[i] - B.x) > lim || Math.abs(py[i] - B.y) > lim)) continue;
+      const d = sdfWorld(px[i], py[i]);
+      let pen = cont ? d + PR : PR - d;
+      if (pen <= 0) continue;
+      const e = .6;
+      let nx = sdfWorld(px[i] + e, py[i]) - sdfWorld(px[i] - e, py[i]);
+      let ny = sdfWorld(px[i], py[i] + e) - sdfWorld(px[i], py[i] - e);
+      const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      if (cont) { nx = -nx; ny = -ny; }
+      if (pen > 12) pen = 12;
+      px[i] += nx * pen * shareP; py[i] += ny * pen * shareP;
+      if (dyn) {
+        const fx = -nx * pen * share, fy = -ny * pen * share;
+        bdx += fx; bdy += fy;
+        bda += ((px[i] - B.x) * fy - (py[i] - B.y) * fx) / (B.s * B.s * .5);
+      }
+    }
+    if (dyn) {
+      B.x += bdx; B.y += bdy; B.vx += bdx / dt * .5; B.vy += bdy / dt * .5;
+      B.w += bda * .5; if (B.w > .15) B.w = .15; else if (B.w < -.15) B.w = -.15;
+    }
+  }
+  const visc = F.visc;
   for (let i = 0; i < N; i++) {
-    if (px[i] < R) px[i] = R + Math.random() * 0.01; else if (px[i] > WW - R) px[i] = WW - R - Math.random() * 0.01;
-    if (py[i] < R) py[i] = R + Math.random() * 0.01; else if (py[i] > WH - R) py[i] = WH - R - Math.random() * 0.01;
+    if (px[i] < PR) px[i] = PR + Math.random() * .01; else if (px[i] > WW - PR) px[i] = WW - PR - Math.random() * .01;
+    if (py[i] < PR) py[i] = PR + Math.random() * .01; else if (py[i] > WH - PR) py[i] = WH - PR - Math.random() * .01;
     let nvx = (px[i] - ox_[i]) / dt, nvy = (py[i] - oy_[i]) / dt;
+    nvx += (avx[i] - nvx) * visc; nvy += (avy[i] - nvy) * visc;
     const sp = nvx * nvx + nvy * nvy;
     if (sp > 64) { const f = 8 / Math.sqrt(sp); nvx *= f; nvy *= f; }
     vx[i] = nvx; vy[i] = nvy;
   }
 }
 
-// ---------- Interacción ----------
-let touch = null, lastTap = 0, sensorOK = false;
-function toWorld(cx, cy) { return [(cx - ox) / pitch * S, (cy - oy) / pitch * S]; }
-function stir(x, y, dx, dy) {
-  // el dedo actúa como un objeto dentro del agua: la aparta y la arrastra
-  const r = S * 3, r2 = r * r;
-  for (let i = 0; i < N; i++) {
-    const ax = px[i] - x, ay = py[i] - y, d2 = ax * ax + ay * ay;
-    if (d2 < r2) {
-      const d = Math.sqrt(d2) + 1e-3, f = 1 - d / r;
-      vx[i] += (ax / d) * f * 1.2 + dx * f * 0.25;
-      vy[i] += (ay / d) * f * 1.2 + dy * f * 0.25;
-    }
-  }
-}
-cv.addEventListener('pointerdown', e => {
-  askPermission();
-  const now = performance.now();
-  if (now - lastTap < 300) { palIdx = (palIdx + 1) % NAMES.length; try { store && store.setItem('fluidoLedPal', NAMES[palIdx]); } catch(err) {} drawStatic(); }
-  lastTap = now;
-  const [x, y] = toWorld(e.clientX, e.clientY);
-  touch = {x, y}; hideHint();
-});
-cv.addEventListener('pointermove', e => {
-  if (!touch) return;
-  const [x, y] = toWorld(e.clientX, e.clientY);
-  stir(x, y, (x - touch.x) * 0.6, (y - touch.y) * 0.6);
-  touch = {x, y};
-});
-['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => touch = null));
-
-// Acelerómetro: accelerationIncludingGravity apunta "hacia arriba"; la gravedad en pantalla es su opuesto en x.
-let lastShake = 0;
+// ================= Sensor =================
+let sensorOK = false, lastShake = 0;
 function onMotion(e) {
   const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
   sensorOK = true;
-  let ax = a.x, ay = a.y;
-  // corregir por rotación de pantalla
   const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   const rad = ang * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
-  const rx = ax * c + ay * s, ry = -ax * s + ay * c;
-  const tgx = -rx / 9.81 * GMAG * 1.2, tgy = ry / 9.81 * GMAG * 1.2;
-  gx += (tgx - gx) * 0.35; gy += (tgy - gy) * 0.35;
+  const rx = a.x * c + a.y * s, ry = -a.x * s + a.y * c;
+  sgx = -rx / 9.81 * GMAG * 1.2; sgy = ry / 9.81 * GMAG * 1.2;
   const la = e.acceleration;
-  if (la && la.x != null) {
-    const m = Math.hypot(la.x, la.y);
-    if (m > 6 && performance.now() - lastShake > 120) {
-      lastShake = performance.now();
-      const kx = -la.x * 0.35, ky = la.y * 0.35;
-      for (let i = 0; i < N; i++) { vx[i] += kx * (0.6 + Math.random() * 0.8); vy[i] += ky * (0.6 + Math.random() * 0.8); }
-    }
+  if (la && la.x != null && Math.hypot(la.x, la.y) > 6 && performance.now() - lastShake > 120) {
+    lastShake = performance.now();
+    const kx = -la.x * .35, ky = la.y * .35;
+    for (let i = 0; i < N; i++) { vx[i] += kx * (.6 + Math.random() * .8); vy[i] += ky * (.6 + Math.random() * .8); }
+    if (isDynamic()) { B.vx += kx; B.vy += ky; }
   }
 }
 function askPermission() {
-  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function')
     DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') window.addEventListener('devicemotion', onMotion); }).catch(() => {});
-  }
 }
 window.addEventListener('devicemotion', onMotion);
 
-// ---------- Render LED ----------
+// ================= Toque =================
+let touch = null, pressTimer = 0, downAt = null;
+const toWorld = (x, y) => [x * DPR / W * WW, y * DPR / H * WH];
+function stir(x, y, dx, dy) {
+  const r = 26, r2 = r * r;
+  for (let i = 0; i < N; i++) {
+    const ax = px[i] - x, ay = py[i] - y, d2 = ax * ax + ay * ay;
+    if (d2 < r2) { const d = Math.sqrt(d2) + 1e-3, f = 1 - d / r;
+      vx[i] += (ax / d) * f * 1.2 + dx * f * .25; vy[i] += (ay / d) * f * 1.2 + dy * f * .25; }
+  }
+}
+cv.addEventListener('pointerdown', e => {
+  askPermission(); hideHint();
+  const [x, y] = toWorld(e.clientX, e.clientY);
+  downAt = [e.clientX, e.clientY];
+  clearTimeout(pressTimer); pressTimer = setTimeout(() => { touch = null; B.drag = false; openPanel(); }, 650);
+  if (B.on && sdfWorld(x, y) < (isContainer() ? 6 : 14) && (!isContainer() || sdfWorld(x, y) > -14)) { B.drag = true; B.tx = x; B.ty = y; touch = null; }
+  else touch = {x, y};
+});
+cv.addEventListener('pointermove', e => {
+  if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 12) clearTimeout(pressTimer);
+  const [x, y] = toWorld(e.clientX, e.clientY);
+  if (B.drag) { B.tx = x; B.ty = y; return; }
+  if (!touch) return;
+  stir(x, y, (x - touch.x) * .6, (y - touch.y) * .6); touch = {x, y};
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => {
+  clearTimeout(pressTimer); touch = null; downAt = null;
+  if (B.drag) { B.drag = false; if (!isDynamic()) B.vx = B.vy = 0; }
+}));
+
+// ================= Render =================
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR);
-  cv.width = W; cv.height = H; layer.width = W; layer.height = H;
-  offGrid.width = W; offGrid.height = H; mask.width = W; mask.height = H; shine.width = W; shine.height = H;
-  pitch = W / COLS;
-  const newRows = Math.max(8, Math.floor(H / pitch));
-  ox = (W - COLS * pitch) / 2; oy = (H - newRows * pitch) / 2;
-  pitch /= DPR; ox /= DPR; oy /= DPR; // en px CSS para toques
-  small.width = COLS; small.height = newRows;
-  img = sctx.createImageData(COLS, newRows);
-  if (newRows !== rows) { rows = newRows; initSim(); }
-  drawStatic();
+  for (const c of [cv, layer, offGrid, mask, shine]) { c.width = W; c.height = H; }
+  cols = C.cols;
+  rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(H / (W / cols)));
+  cw = W / cols; ch = H / rows;
+  small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows);
+  dens = new Float32Array(cols * rows); spd = new Float32Array(cols * rows); shp = new Float32Array(cols * rows);
+  initSim(); drawStatic();
 }
 
+function sprite(drawFn) {
+  const c = document.createElement('canvas'); c.width = Math.ceil(cw); c.height = Math.ceil(ch);
+  drawFn(c.getContext('2d')); return c;
+}
+function ledPath(g, inset) {
+  const r = Math.min(cw, ch) * .5 * (1 - inset);
+  g.beginPath();
+  if (C.led === 'redondo') g.arc(cw / 2, ch / 2, r * .82, 0, Math.PI * 2);
+  else if (C.led === 'cuadrado') { const a = Math.min(cw, ch) * .72; g.roundRect ? g.roundRect((cw - a) / 2, (ch - a) / 2, a, a, a * .14) : g.rect((cw - a) / 2, (ch - a) / 2, a, a); }
+  else { const gap = Math.max(1, Math.min(cw, ch) * .06); g.rect(gap / 2, gap / 2, cw - gap, ch - gap); }
+}
 function drawStatic() {
-  const P = PALETTES[NAMES[palIdx]];
-  const p = pitch * DPR, X0 = ox * DPR, Y0 = oy * DPR, r = p * 0.40;
-  // LEDs apagados
+  const P = PALS[C.color];
   octx.fillStyle = '#000'; octx.fillRect(0, 0, W, H);
-  // máscara de LED (forma suave)
-  mctx.clearRect(0, 0, W, H);
-  const spr = document.createElement('canvas'); spr.width = spr.height = Math.ceil(p);
-  const g = spr.getContext('2d'), cc = p / 2;
-  const grad = g.createRadialGradient(cc, cc, 0, cc, cc, r);
-  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.75, 'rgba(255,255,255,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad; g.beginPath(); g.arc(cc, cc, r, 0, Math.PI * 2); g.fill();
-  // sprite apagado
-  const off = document.createElement('canvas'); off.width = off.height = Math.ceil(p);
-  const go = off.getContext('2d');
-  const og = go.createRadialGradient(cc - r * .25, cc - r * .25, 0, cc, cc, r);
-  const [a, b, c2] = P.off;
-  og.addColorStop(0, `rgb(${a * 1.4},${b * 1.4},${c2 * 1.4})`); og.addColorStop(1, `rgb(${a * .55},${b * .55},${c2 * .55})`);
-  go.fillStyle = og; go.beginPath(); go.arc(cc, cc, r, 0, Math.PI * 2); go.fill();
-  // brillo especular
-  const sp = document.createElement('canvas'); sp.width = sp.height = Math.ceil(p);
-  const gs = sp.getContext('2d');
-  const sg = gs.createRadialGradient(cc - r * .3, cc - r * .35, 0, cc - r * .3, cc - r * .35, r * .55);
-  sg.addColorStop(0, 'rgba(255,255,255,.35)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
-  gs.fillStyle = sg; gs.fillRect(0, 0, p, p);
-  shctx.clearRect(0, 0, W, H);
-  for (let y = 0; y < rows; y++) for (let x = 0; x < COLS; x++) {
-    const dx = X0 + x * p, dy = Y0 + y * p;
-    octx.drawImage(off, dx, dy); mctx.drawImage(spr, dx, dy); shctx.drawImage(sp, dx, dy);
+  mctx.clearRect(0, 0, W, H); shctx.clearRect(0, 0, W, H);
+  const on = sprite(g => { g.fillStyle = '#fff'; ledPath(g, 0); g.fill(); });
+  const off = sprite(g => {
+    const [a, b, c] = P.off, cx = cw / 2, cy = ch / 2, r = Math.min(cw, ch) * .5;
+    const gr = g.createRadialGradient(cx - r * .25, cy - r * .25, 0, cx, cy, r);
+    gr.addColorStop(0, `rgb(${a * 1.4},${b * 1.4},${c * 1.4})`); gr.addColorStop(1, `rgb(${a * .55},${b * .55},${c * .55})`);
+    g.fillStyle = gr; ledPath(g, 0); g.fill();
+  });
+  const sp = sprite(g => {
+    const r = Math.min(cw, ch) * .4, cx = cw / 2 - r * .3, cy = ch / 2 - r * .35;
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r * .6);
+    gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, cw, ch);
+  });
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const dx = Math.round(x * cw), dy = Math.round(y * ch);
+    if (C.off) octx.drawImage(off, dx, dy);
+    mctx.drawImage(on, dx, dy);
+    if (C.led === 'redondo') shctx.drawImage(sp, dx, dy);
   }
 }
 
-const dens = new Float32Array(48 * 400), spd = new Float32Array(48 * 400);
+let dens, spd, shp, fullLevel = 0, tClock = 0;
+function hsl(hh, l) { // hh 0..1, saturación total
+  const A = Math.min(l, 1 - l);
+  const f = n => { const k = (n + hh * 12) % 12; return (l - A * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; };
+  return [f(0), f(8), f(4)];
+}
 function rasterize() {
-  const n = COLS * rows; dens.fill(0, 0, n); spd.fill(0, 0, n);
+  const n = cols * rows; dens.fill(0); spd.fill(0);
+  const lw = WW / cols, lh = WH / rows;
+  const R = Math.max(SPACING * 1.5, .8 * Math.max(lw, lh)), R2 = R * R, rx = R / lw, ry = R / lh;
   for (let i = 0; i < N; i++) {
-    const fx = px[i] / S - 0.5, fy = py[i] / S - 0.5;
-    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-    const v = Math.abs(vx[i]) + Math.abs(vy[i]);
-    for (let k = 0; k < 4; k++) {
-      const xx = x0 + (k & 1), yy = y0 + (k >> 1);
-      if (xx < 0 || yy < 0 || xx >= COLS || yy >= rows) continue;
-      const w = ((k & 1) ? tx : 1 - tx) * ((k >> 1) ? ty : 1 - ty);
-      const id = yy * COLS + xx; dens[id] += w; spd[id] += w * v;
+    const lx = px[i] / lw - .5, ly = py[i] / lh - .5, v = Math.abs(vx[i]) + Math.abs(vy[i]);
+    const x0 = Math.max(0, Math.ceil(lx - rx)), x1 = Math.min(cols - 1, Math.floor(lx + rx));
+    const y0 = Math.max(0, Math.ceil(ly - ry)), y1 = Math.min(rows - 1, Math.floor(ly + ry));
+    for (let yy = y0; yy <= y1; yy++) {
+      const dy = (yy - ly) * lh, dy2 = dy * dy; if (dy2 >= R2) continue;
+      for (let xx = x0; xx <= x1; xx++) {
+        const dx = (xx - lx) * lw, d2 = dx * dx + dy2; if (d2 >= R2) continue;
+        const w = 1 - d2 / R2, ww = w * w, id = yy * cols + xx; dens[id] += ww; spd[id] += ww * v;
+      }
     }
   }
-  const P = PALETTES[NAMES[palIdx]], d = img.data;
-  for (let id = 0; id < n; id++) {
-    const den = dens[id];
-    let b = (den - 0.35) / 1.4; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
-    const s = den > 0.01 ? spd[id] / den : 0;
-    const t = Math.min(1, den / 3.2);                  // profundidad
-    const f = Math.min(1, Math.max(0, (s - 1.2) / 4)); // espuma por velocidad
+  // nivel de "lleno" adaptativo
+  let mx = 0; for (let id = 0; id < n; id++) if (dens[id] > mx) mx = dens[id];
+  let s = 0, c = 0; for (let id = 0; id < n; id++) if (dens[id] > mx * .5) { s += dens[id]; c++; }
+  const lvl = c ? s / c : 1; fullLevel = fullLevel ? fullLevel + (lvl - fullLevel) * .05 : lvl;
+  // figura
+  if (B.on) { for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) shp[id] = sdfWorld((x + .5) * lw, (y + .5) * lh); }
+  const P = PALS[C.color], d = img.data, fl = fullLevel || 1, foamK = F.foam;
+  const gm = Math.hypot(gx, gy) || 1, ux = -gx / gm, uy = -gy / gm;
+  const off = (Math.abs(uy) > .38 ? Math.sign(uy) * cols : 0) + (Math.abs(ux) > .38 ? Math.sign(ux) : 0);
+  const SC = SCOLORS[C.scolor] || P.mid, cont = isContainer(), edge = Math.max(lw, lh) * .6;
+  for (let y = 0, id = 0; y < rows; y++) for (let x = 0; x < cols; x++, id++) {
+    const v = dens[id] / fl;
+    let b = (v - .22) / .45; b = b < 0 ? 0 : b > 1 ? 1 : b; b = b * b * (3 - 2 * b);
+    const sv = dens[id] > .01 ? spd[id] / dens[id] : 0;
+    const f = Math.min(1, Math.max(0, (sv - 1.2) / 4)) * foamK;
     let r, g, bl;
-    r = P.deep[0] + (P.mid[0] - P.deep[0]) * (1 - t * 0.6); g = P.deep[1] + (P.mid[1] - P.deep[1]) * (1 - t * 0.6); bl = P.deep[2] + (P.mid[2] - P.deep[2]) * (1 - t * 0.6);
-    r += (P.hi[0] - r) * f; g += (P.hi[1] - g) * f; bl += (P.hi[2] - bl) * f;
-    // borde superior de la superficie un poco más claro
-    const up = id - COLS; if (up >= 0 && dens[up] < 0.3 && b > 0.3) { r += (P.hi[0] - r) * .35; g += (P.hi[1] - g) * .35; bl += (P.hi[2] - bl) * .35; }
+    if (P.rainbow) {
+      const hue = ((x / cols) * .35 + (y / rows) * .45 + tClock * .03) % 1;
+      [r, g, bl] = hsl(hue, .5 + f * .4);
+    } else {
+      const t = Math.min(1, v * .6);
+      r = P.deep[0] + (P.mid[0] - P.deep[0]) * (1 - t * .55); g = P.deep[1] + (P.mid[1] - P.deep[1]) * (1 - t * .55); bl = P.deep[2] + (P.mid[2] - P.deep[2]) * (1 - t * .55);
+      r += (P.hi[0] - r) * f; g += (P.hi[1] - g) * f; bl += (P.hi[2] - bl) * f;
+    }
+    const nbid = id + off;
+    if (b > .3 && nbid >= 0 && nbid < n && dens[nbid] / fl < .22 && foamK > 0) { r += (P.hi[0] - r) * .35; g += (P.hi[1] - g) * .35; bl += (P.hi[2] - bl) * .35; }
+    if (B.on) {
+      const sd = shp[id];
+      let sb = 0;
+      if (cont) { const a = Math.abs(sd); if (a < edge) sb = .55 * (1 - a / edge * .5); }
+      else if (sd < 0) sb = sd > -edge ? 1 : .8;
+      if (sb > b) { r = SC[0]; g = SC[1]; bl = SC[2]; b = sb; }
+    }
     const o = id * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = b * 255;
   }
   sctx.putImageData(img, 0, 0);
 }
 
 function render() {
-  const X0 = ox * DPR, Y0 = oy * DPR, w = COLS * pitch * DPR, hh = rows * pitch * DPR;
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   ctx.drawImage(offGrid, 0, 0);
-  // capa de LEDs encendidos
   lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H);
-  lctx.imageSmoothingEnabled = false; lctx.drawImage(small, X0, Y0, w, hh);
+  lctx.imageSmoothingEnabled = false; lctx.drawImage(small, 0, 0, W, H);
   lctx.globalCompositeOperation = 'destination-in'; lctx.drawImage(mask, 0, 0);
-  // resplandor
   ctx.globalCompositeOperation = 'lighter';
-  ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 0.45;
-  ctx.drawImage(small, X0 - pitch * DPR * .5, Y0 - pitch * DPR * .5, w + pitch * DPR, hh + pitch * DPR);
+  if (C.glow > 0) { ctx.imageSmoothingEnabled = true; ctx.globalAlpha = C.glow / 100; ctx.drawImage(small, -cw * .5, -ch * .5, W + cw, H + ch); }
   ctx.globalAlpha = 1; ctx.drawImage(layer, 0, 0);
-  ctx.globalAlpha = 0.6; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(shine, 0, 0);
-  ctx.globalAlpha = 1;
+  if (C.led === 'redondo') { ctx.globalAlpha = .6; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(shine, 0, 0); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
-// ---------- Bucle ----------
-let last = performance.now(), acc = 0, running = true, idleT = 0;
+// ================= Bucle =================
+let last = performance.now(), acc = 0, running = true;
 function frame(now) {
   if (!running) return;
-  let el = Math.min(50, now - last); last = now;
-  acc += el / 16.67;
+  const el = Math.min(50, now - last); last = now; acc += el / 16.67; tClock += el / 1000;
+  const gs = C.grav / 100;
+  gx += (sgx * gs - gx) * .35; gy += (sgy * gs - gy) * .35;
   let steps = 0;
-  while (acc >= 1 && steps < 3) { for (let s = 0; s < SUB; s++) step(1 / SUB * 1.0); acc -= 1; steps++; }
+  while (acc >= 1 && steps < 3) { for (let s = 0; s < SUB; s++) step(1 / SUB); acc -= 1; steps++; }
   if (steps === 3) acc = 0;
   if (touch) stir(touch.x, touch.y, 0, 0);
   rasterize(); render();
@@ -319,19 +497,83 @@ document.addEventListener('visibilitychange', () => {
   else if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
 });
 
+// ================= Panel =================
+const $ = id => document.getElementById(id);
+const panel = $('panel'), gear = $('gear');
+function openPanel() { buildPanel(); panel.classList.add('open'); hideHint(); }
+function closePanel() { panel.classList.remove('open'); }
+gear.addEventListener('click', () => panel.classList.contains('open') ? closePanel() : openPanel());
+$('b-close').addEventListener('click', closePanel);
+$('b-reset').addEventListener('click', () => initSim());
+$('b-link').addEventListener('click', () => {
+  const q = new URLSearchParams(); for (const k in DEF) if (C[k] !== DEF[k]) q.set(k, C[k]);
+  const url = location.origin + location.pathname + (q.toString() ? '?' + q : '');
+  const done = () => toast('Enlace copiado');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => toast(url));
+  else toast(url);
+});
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2200); }
+
+function chips(id, opts, key, onChange) {
+  const el = $(id); el.innerHTML = '';
+  for (const k in opts) {
+    const b = document.createElement('button'); b.className = 'chip' + (C[key] === k ? ' on' : ''); b.textContent = opts[k].name || opts[k];
+    b.addEventListener('click', () => { C[key] = k; save(); onChange(k); buildPanel(); });
+    el.appendChild(b);
+  }
+}
+function swatches(id, map, key, onChange) {
+  const el = $(id); el.innerHTML = '';
+  for (const k in map) {
+    const b = document.createElement('button'); b.className = 'sw' + (C[key] === k ? ' on' : ''); b.style.background = map[k]; b.setAttribute('aria-label', k);
+    b.addEventListener('click', () => { C[key] = k; save(); onChange(k); buildPanel(); });
+    el.appendChild(b);
+  }
+}
+function slider(key, fmt, onInput, onCommit) {
+  const s = $('s-' + key), v = $('v-' + key);
+  s.value = C[key]; v.textContent = fmt(C[key]);
+  s.oninput = () => { C[key] = +s.value; v.textContent = fmt(C[key]); onInput && onInput(); };
+  s.onchange = () => { save(); onCommit && onCommit(); };
+}
+function toggle(id, key, onChange) {
+  const b = $(id); b.classList.toggle('on', !!C[key]);
+  b.onclick = () => { C[key] = C[key] ? 0 : 1; save(); onChange(); buildPanel(); };
+}
+function buildPanel() {
+  chips('o-fluid', FLUIDS, 'fluid', k => { C.color = FLUIDS[k].color; save(); initSim(); drawStatic(); });
+  swatches('o-color', SWATCH, 'color', () => drawStatic());
+  chips('o-led', LEDS, 'led', () => drawStatic());
+  chips('o-shape', SHAPES, 'shape', () => initSim());
+  chips('o-mode', MODES, 'mode', () => initSim());
+  swatches('o-scolor', SCOL_SW, 'scolor', () => {});
+  slider('cols', v => v, null, resize);
+  slider('rows', v => v === 0 ? 'auto' : v, null, resize);
+  slider('glow', v => v + '%');
+  slider('fill', v => v + '%', null, initSim);
+  slider('grav', v => v + '%');
+  slider('size', v => v + '%', null, initSim);
+  toggle('t-off', 'off', drawStatic);
+  toggle('t-gear', 'gear', () => gear.classList.toggle('hide', !C.gear));
+  const dis = C.shape === 'ninguna';
+  for (const id of ['o-mode', 'o-scolor']) $(id).style.opacity = dis ? .4 : 1;
+}
+gear.classList.toggle('hide', !C.gear);
+
+// ================= Aviso =================
 let hintTimer;
-function hideHint() { document.getElementById('hint').classList.add('off'); }
-if (Q.has('nohint')) hideHint(); else hintTimer = setTimeout(hideHint, 4500);
+function hideHint() { $('hint').classList.add('off'); }
+if (Q.has('nohint')) hideHint(); else hintTimer = setTimeout(hideHint, 5000);
 setTimeout(() => {
   if (sensorOK) return;
-  const el = document.getElementById('hint');
-  el.textContent = 'Sin acceso al sensor de inclinación aquí — ábrelo en Chrome (https)';
+  const el = $('hint'); el.textContent = 'Sin acceso al sensor de inclinación aquí — ábrelo en Chrome (https)';
   el.classList.remove('off'); clearTimeout(hintTimer); setTimeout(hideHint, 7000);
 }, 1500);
 
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { const w = Math.round(innerWidth * DPR), hh = Math.round(innerHeight * DPR); if (w !== W || hh !== H) resize(); });
 resize();
 requestAnimationFrame(frame);
-})();
+}
 </script>
 </body>
+</html>
