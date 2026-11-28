@@ -674,6 +674,9 @@ public final class Sim {
         if (!touching) return;
         stir(x, y, (x - tx0) * .6f, (y - ty0) * .6f); tx0 = x; ty0 = y;
     }
+    public synchronized boolean onFigure(float sx, float sy) {
+        Body b = creatureBody(); return b != null && sdfBody(b, toWX(sx), toWY(sy)) < 18;
+    }
     public synchronized void touchUp() {
         touching = false;
         if (dragBody != null) { dragBody.drag = false; if (!isDynamic()) dragBody.vx = dragBody.vy = 0; dragBody = null; }

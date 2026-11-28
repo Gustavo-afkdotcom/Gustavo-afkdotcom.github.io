@@ -216,7 +216,7 @@ function save() {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 const [small, sctx] = mk(), [layer, lctx] = mk(), [offGrid, octx] = mk(), [mask, mctx] = mk(), [shine, shctx] = mk();
-let W, H, VW, VH, DPR, cols, rows, cw, ch, img, xb, yb;
+let W, H, VW, VH, DPR, cols, rows, cw, ch, img, xb, yb, colMap, rowMap, bigImg, big32, small32;
 
 // ================= Simulación =================
 let WW = 300, WH = 600;
@@ -792,17 +792,23 @@ cv.addEventListener('pointermove', e => {
 // ================= Render =================
 let dens, dens2, spd, shp, fullLevel = 0, tClock = 0;
 function resize() {
-  DPR = Q.has('app') ? 1 : Math.min(2, window.devicePixelRatio || 1);   // en la app: resolución 1x, mucho más rápido
+  DPR = Q.has('app') ? 1 : Math.min(1.5, window.devicePixelRatio || 1);   // en la app: resolución 1x, mucho más rápido
   VW = Math.round(innerWidth * DPR); VH = Math.round(innerHeight * DPR);
   cols = C.cols;
   rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(VH / (VW / cols)));
   W = VW; H = VH;
   for (const c of [cv, layer, offGrid, mask, shine]) { c.width = W; c.height = H; }
   cw = W / cols; ch = H / rows;
-  // Medir en qué píxel empieza cada celda cuando el navegador escala la imagen de colores (vecino más cercano).
-  // La rejilla de LEDs se dibuja con esos mismos bordes; si no coinciden aparecen líneas cada cierto número de filas.
-  xb = measureBounds(cols, W); yb = measureBounds(rows, H);
-  small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows);
+  // Bordes de cada LED en píxeles enteros. El color de los LEDs se copia píxel a píxel con estos mismos bordes
+  // (no se escala ninguna imagen), así la rejilla y los colores coinciden siempre y no aparecen líneas.
+  xb = new Int32Array(cols + 1); yb = new Int32Array(rows + 1);
+  for (let i = 0; i <= cols; i++) xb[i] = Math.round(i * W / cols);
+  for (let j = 0; j <= rows; j++) yb[j] = Math.round(j * H / rows);
+  colMap = new Int32Array(W); rowMap = new Int32Array(H);
+  for (let i = 0; i < cols; i++) colMap.fill(i, xb[i], xb[i + 1]);
+  for (let j = 0; j < rows; j++) rowMap.fill(j, yb[j], yb[j + 1]);
+  bigImg = lctx.createImageData(W, H); big32 = new Uint32Array(bigImg.data.buffer);
+  small.width = cols; small.height = rows; img = sctx.createImageData(cols, rows); small32 = new Uint32Array(img.data.buffer);
   const n = cols * rows;
   dens = new Float32Array(n); dens2 = new Float32Array(n); spd = new Float32Array(n); shp = new Float32Array(n);
   WW = C.hg !== 'off' ? 165 : 300; WH = WW * H / W;
@@ -941,7 +947,13 @@ function render() {
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   ctx.drawImage(offGrid, 0, 0);
   lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H);
-  lctx.imageSmoothingEnabled = false; lctx.drawImage(small, 0, 0, W, H);
+  for (let y = 0, prev = -1; y < H; y++) {           // bloques de color exactos, fila por fila
+    const cy = rowMap[y], o = y * W;
+    if (cy === prev) { big32.copyWithin(o, o - W, o); continue; }
+    prev = cy; const so = cy * cols;
+    for (let x = 0; x < W; x++) big32[o + x] = small32[so + colMap[x]];
+  }
+  lctx.putImageData(bigImg, 0, 0);
   lctx.globalCompositeOperation = 'destination-in'; lctx.drawImage(mask, 0, 0);
   ctx.globalCompositeOperation = 'lighter';
   const glow = Math.min(1, C.glow / 100 + AU.pulse * .4);

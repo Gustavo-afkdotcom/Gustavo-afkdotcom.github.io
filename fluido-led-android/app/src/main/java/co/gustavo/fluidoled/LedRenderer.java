@@ -24,6 +24,7 @@ final class LedRenderer {
     private final Paint nearest = new Paint();
     private final Paint glow = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect dst = new Rect(), dstGlow = new Rect();
+    private float[] verts; private int[] vcolors; private final Paint vpaint = new Paint();
 
     LedRenderer() {
         nearest.setFilterBitmap(false);
@@ -51,8 +52,17 @@ final class LedRenderer {
         // (vecino más cercano: el píxel x toma la celda floor((x + 0.5) * cols / w)). Si la rejilla usara bordes
         // fraccionarios, cada cierto número de filas quedaría corrida 1 px y se verían líneas horizontales.
         int[] xb = new int[cols + 1], yb = new int[rows + 1];
-        for (int i = 0; i <= cols; i++) xb[i] = Math.min(w, (int) Math.ceil(i * cw - .5f));
-        for (int j = 0; j <= rows; j++) yb[j] = Math.min(h, (int) Math.ceil(j * ch - .5f));
+        for (int i = 0; i <= cols; i++) xb[i] = Math.round(i * cw);
+        for (int j = 0; j <= rows; j++) yb[j] = Math.round(j * ch);
+        // Cada LED encendido se pinta como un cuadrado con bordes exactos en píxeles (dos triángulos),
+        // los mismos bordes de la rejilla: nada se escala, así que no pueden aparecer líneas.
+        verts = new float[cols * rows * 12];
+        vcolors = new int[cols * rows * 12];
+        for (int y = 0, k = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
+            float L = xb[x], R = xb[x + 1], T = yb[y], B = yb[y + 1];
+            float[] q = {L, T, R, T, R, B, L, T, R, B, L, B};
+            System.arraycopy(q, 0, verts, k, 12); k += 12;
+        }
         boolean round = "redondo".equals(led);
         if (round) {
             shine = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -99,7 +109,13 @@ final class LedRenderer {
         if (small == null) return;
         small.setPixels(pixels, 0, cols, 0, 0, cols, rows);
         c.drawBitmap(offGrid, 0, 0, null);
-        c.drawBitmap(small, null, dst, nearest);      // color de cada LED, en bloques
+        if (Build.VERSION.SDK_INT >= 29) {               // color de cada LED, en bloques exactos
+            int n = cols * rows;
+            for (int i = 0, k = 0; i < n; i++) { int col = pixels[i]; for (int v = 0; v < 6; v++) vcolors[k++] = col; }
+            c.drawVertices(Canvas.VertexMode.TRIANGLES, verts.length, verts, 0, null, 0, vcolors, 0, null, 0, 0, vpaint);
+        } else {
+            c.drawBitmap(small, null, dst, nearest);
+        }
         c.drawBitmap(grille, 0, 0, null);              // la rejilla negra recorta cada bloque a la forma del LED
         if (glowPct > 0) {                             // resplandor suave por encima
             glow.setAlpha(Math.min(255, glowPct * 255 / 100));

@@ -27,6 +27,7 @@ final class Page {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);   // siempre la versión de la página que viene en la app
         w.setVerticalScrollBarEnabled(false);
         w.setHorizontalScrollBarEnabled(false);
         w.setOverScrollMode(WebView.OVER_SCROLL_NEVER);

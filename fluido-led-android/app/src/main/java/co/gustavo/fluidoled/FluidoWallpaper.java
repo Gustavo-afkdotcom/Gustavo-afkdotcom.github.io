@@ -67,7 +67,10 @@ public class FluidoWallpaper extends WallpaperService {
                 if (g == null) g = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                 if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
                 Sensor la = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
-                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_FASTEST);   // rápido: los toques atrás duran pocos milisegundos
+                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_GAME);
+                Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);   // crudo y rápido: para los toques atrás
+                if (acc != null && acc != g) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST);
+                else if (acc != null) { sensors.unregisterListener(this, acc); sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST); }
                 startLoop();
             } else {
                 sensors.unregisterListener(this);
@@ -116,6 +119,11 @@ public class FluidoWallpaper extends WallpaperService {
         private long lastShake;
         @Override
         public void onSensorChanged(SensorEvent e) {
+            int type = e.sensor.getType();
+            if (type == Sensor.TYPE_ACCELEROMETER) {
+                if (taps.feed(e.values[0], e.values[1], e.values[2], SystemClock.uptimeMillis())) sim.tap(SystemClock.uptimeMillis());
+                if (sensors.getDefaultSensor(Sensor.TYPE_GRAVITY) != null) return;   // la gravedad viene de su propio sensor
+            }
             float x = e.values[0], y = e.values[1];
             switch (rotation()) {   // pasar del sistema del teléfono al de la pantalla
                 case Surface.ROTATION_90: { float t = x; x = -y; y = t; break; }
@@ -124,7 +132,6 @@ public class FluidoWallpaper extends WallpaperService {
             }
             if (e.sensor.getType() == Sensor.TYPE_LINEAR_ACCELERATION) {
                 long now = SystemClock.uptimeMillis();
-                if (taps.feed(e.values[0], e.values[1], e.values[2], now)) { sim.tap(now); return; }
                 if (Math.hypot(x, y) > 6 && now - lastShake > 120) { lastShake = now; sim.shake(x, y); }
             } else {
                 sim.setGravity(x, y);
@@ -134,11 +141,20 @@ public class FluidoWallpaper extends WallpaperService {
         @Override public void onAccuracyChanged(Sensor s, int a) {}
 
         @Override
+        private long downT; private float downX, downY; private boolean downOnFigure;
         public void onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: sim.touchDown(e.getX(), e.getY()); break;
+                case MotionEvent.ACTION_DOWN:
+                    downT = SystemClock.uptimeMillis(); downX = e.getX(); downY = e.getY();
+                    downOnFigure = sim.onFigure(e.getX(), e.getY());
+                    sim.touchDown(e.getX(), e.getY()); break;
                 case MotionEvent.ACTION_MOVE: sim.touchMove(e.getX(), e.getY()); break;
                 case MotionEvent.ACTION_UP:
+                    sim.touchUp();
+                    // respaldo: un toque corto sobre la figura cuenta igual que un toque atrás
+                    if (downOnFigure && SystemClock.uptimeMillis() - downT < 300 && Math.hypot(e.getX() - downX, e.getY() - downY) < 40)
+                        sim.tap(SystemClock.uptimeMillis());
+                    break;
                 case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
             }
         }
