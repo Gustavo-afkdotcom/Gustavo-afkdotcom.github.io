@@ -823,6 +823,17 @@ public final class Sim {
                     float vn = bVX * nx + bVY * ny;
                     if (vn < 0) { bVX -= (1 + rest) * vn * nx; bVY -= (1 + rest) * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45))); }
                 }
+                if (fishOn && fishSt != F_OUT) {                                     // la bola rebota en el pez
+                    float d = fishSdf(bX, bY);
+                    if (d < r) {
+                        float e = .8f, nx = fishSdf(bX + e, bY) - fishSdf(bX - e, bY), ny = fishSdf(bX, bY + e) - fishSdf(bX, bY - e);
+                        float l = hypot(nx, ny); if (l < 1e-4f) { nx = bX - fX; ny = bY - fY; l = Math.max(1e-4f, hypot(nx, ny)); }
+                        nx /= l; ny /= l; bX += nx * (r - d); bY += ny * (r - d);
+                        float fvx = (float) Math.cos(fHead) * fishV, fvy = (float) Math.sin(fHead) * fishV;   // el pez también empuja
+                        float vn = (bVX - fvx) * nx + (bVY - fvy) * ny;
+                        if (vn < 0) { bVX -= 1.6f * vn * nx; bVY -= 1.6f * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45))); }
+                    }
+                }
                 if (hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {           // entró por la cámara
                     ballSt = B_HOLE; bVX = bVY = 0; flash = .5f;
                     if (!fishOn && fishDue <= 0) fishDue = .9f;                     // ...y adentro hay un pez
@@ -921,11 +932,18 @@ public final class Sim {
         while (diff < -Math.PI) diff += 2 * Math.PI;
         fHead += Math.max(-.07f, Math.min(.07f, diff));
         float v = fishSt == F_OUT ? spd * .7f : (Float.isNaN(tx) ? spd : spd * 1.5f);
-        fX += (float) Math.cos(fHead) * v * dt; fY += (float) Math.sin(fHead) * v * dt;
+        fX += (float) Math.cos(fHead) * v * dt; fY += (float) Math.sin(fHead) * v * dt; fishV = v;
         if (fishSt != F_OUT && fishSt != F_HOME) { fX = Math.max(1, Math.min(WW - 1, fX)); fY = Math.max(1, Math.min(WH - 1, fY)); }
         // el pez aparta el fluido al nadar
         float pr = s * 1.1f;
         for (int i = 0; i < N; i++) { float ddx = px[i] - fX, ddy = py[i] - fY; float d2 = ddx * ddx + ddy * ddy; if (d2 < pr * pr && d2 > 1e-4f) { float d = (float) Math.sqrt(d2), f = (1 - d / pr) * .35f; vx[i] += ddx / d * f; vy[i] += ddy / d * f; } }
+    }
+    float fishV;
+    /** Distancia al borde del pez (negativa adentro). */
+    float fishSdf(float x, float y) {
+        float c = (float) Math.cos(-fHead), sn = (float) Math.sin(-fHead), dx = x - fX, dy = y - fY;
+        float ow = wag; wag = fWag; float d = sdfFish(dx * c - dy * sn, dx * sn + dy * c, fishS()); wag = ow;
+        return d;
     }
     /** Pinta el pez y la bola en los LEDs (el pez nada por detrás de la hora). */
     void markLife(float lw, float lh) {
