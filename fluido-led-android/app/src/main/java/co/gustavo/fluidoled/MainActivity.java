@@ -102,12 +102,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String randomLooks(String json) {
             Cfg c = new Cfg();
             try { Store.apply(c, new org.json.JSONObject(json)); } catch (Exception ignored) {}
-            return Store.looks(Aesthetics.random(c, new java.util.Random())).toString();
+            return Store.looks(Aesthetics.random(c, new java.util.Random(), Store.ban(MainActivity.this))).toString();
         }
         @JavascriptInterface public String addFavorite(String json) {
             Cfg c = new Cfg();
             try { Store.apply(c, new org.json.JSONObject(json)); } catch (Exception ignored) {}
             return Store.addFavorite(MainActivity.this, c);
+        }
+        @JavascriptInterface public String getBan() { return Store.prefs(MainActivity.this).getString(Store.KEY_BAN, "{}"); }
+        @JavascriptInterface public void setBan(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_BAN, json == null ? "{}" : json).apply(); }
+        @JavascriptInterface public String current() {
+            try { Cfg c = Store.load(MainActivity.this); Store.apply(c, new org.json.JSONObject(Store.prefs(MainActivity.this).getString(Store.KEY_CURRENT, "{}"))); return Aesthetics.label(c); } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public String likeCurrent() {
+            try { Cfg c = Store.load(MainActivity.this); Store.apply(c, new org.json.JSONObject(Store.prefs(MainActivity.this).getString(Store.KEY_CURRENT, "{}"))); return Store.addFavorite(MainActivity.this, c); } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public String dislikeCurrent() {
+            try {
+                Cfg c = Store.load(MainActivity.this); Store.apply(c, new org.json.JSONObject(Store.prefs(MainActivity.this).getString(Store.KEY_CURRENT, "{}")));
+                String l = Store.banCombo(MainActivity.this, c);
+                Store.prefs(MainActivity.this).edit().putLong(Store.KEY_SKIP, System.currentTimeMillis()).apply();   // el fondo cambia a otra
+                return l;
+            } catch (Exception e) { return ""; }
         }
         @JavascriptInterface public String getDiag() { return Store.prefs(MainActivity.this).getString(Store.KEY_DIAG, ""); }
         @JavascriptInterface public void saveDrawing(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_DRAW, json == null ? "" : json).apply(); }

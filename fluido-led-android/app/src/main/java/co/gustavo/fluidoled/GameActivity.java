@@ -127,7 +127,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
             if ("ninguna".equals(cfg.shape) || "recipiente".equals(cfg.mode)) { cfg.shape = "anillo"; cfg.mode = "fijo"; cfg.size = 19; cfg.nshapes = 1; }   // el juego necesita el anillo
             cfg.clock = 1;
             savedBest = Store.prefs(this).getInt(KEY_BEST, 0);
-            if (active == null || "fija".equals(cfg.estetica)) active = "aleatoria".equals(cfg.estetica) ? Aesthetics.random(cfg, rnd) : cfg;
+            if (active == null || "fija".equals(cfg.estetica)) active = "aleatoria".equals(cfg.estetica) ? Aesthetics.random(cfg, rnd, Store.ban(this)) : cfg;
             applyActive(); applyPending = false;
         }
         sim.allowFish = false; sim.gameMode = true;   // en la app Juego: se juega, sin pez
@@ -169,7 +169,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
                 sim.touchUp();
                 if (!moved && SystemClock.uptimeMillis() - downT < 350) {
                     boolean used = sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
-                    if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(active, rnd); applyPending = true; }   // dos dedos: otra combinación
+                    if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(this)); applyPending = true; }   // dos dedos: otra combinación
                 } else if (moved && strokeOk && fingers == 1 && active != null && HeartRecognizer.isHeart(stroke, np / 2)) {
                     String label = Store.addFavorite(this, active); sim.heartT = 1.6f;                    // corazón: guardar esta estética
                     android.widget.Toast.makeText(this, "♥ Guardada: " + label, android.widget.Toast.LENGTH_SHORT).show();

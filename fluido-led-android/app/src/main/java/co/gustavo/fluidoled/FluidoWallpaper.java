@@ -50,7 +50,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 23);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 24); o.put("grav", nGrav);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -62,12 +62,13 @@ public class FluidoWallpaper extends WallpaperService {
 
         /** Estética según el modo elegido: fija, aleatoria o rotando entre las favoritas. */
         private Cfg pickVariation() {
-            if ("aleatoria".equals(cfg.estetica)) return Aesthetics.random(cfg, rnd);
+            if ("aleatoria".equals(cfg.estetica)) return Aesthetics.random(cfg, rnd, Store.ban(FluidoWallpaper.this));
             if ("favoritas".equals(cfg.estetica)) { Cfg f = Store.nextFavorite(FluidoWallpaper.this, cfg); if (f != null) return f; }
             return cfg;
         }
         private void applyActive() {
             sim.configure(active, width, height);
+            Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_CURRENT, Store.looks(active).toString()).apply();   // para "me gusta" desde la app
             sim.best = savedBest = Store.prefs(FluidoWallpaper.this).getInt(GameActivity.KEY_BEST, 0);
             renderer.prepare(width, height, sim.cols, sim.rows, active.led, active.off != 0, sim.offColor());
             taps.sens = active.tsens / 100f;
@@ -98,6 +99,7 @@ public class FluidoWallpaper extends WallpaperService {
         @Override
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if (Store.KEY_CFG.equals(key) || Store.KEY_DRAW.equals(key)) needConfig = true;
+            if (Store.KEY_SKIP.equals(key) && active != null && cfg != null) { active = Aesthetics.random(cfg, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true; }   // "no me gusta" desde la app
         }
 
         @Override
@@ -106,14 +108,7 @@ public class FluidoWallpaper extends WallpaperService {
             if (v) {
                 // al encender la pantalla: nueva combinación o la siguiente favorita (si ese es el modo)
                 if (cfg != null && !"fija".equals(cfg.estetica) && SystemClock.uptimeMillis() - hiddenAt > 1500 && hiddenAt > 0) { active = pickVariation(); applyPending = true; }
-                Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
-                if (g == null) g = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-                if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
-                Sensor la = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
-                if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_GAME);
-                Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);   // crudo y rápido: para los toques atrás
-                if (acc != null && acc != g) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST);
-                else if (acc != null) { sensors.unregisterListener(this, acc); sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST); }
+                registerSensors();
                 startLoop();
             } else {
                 sensors.unregisterListener(this);
@@ -122,6 +117,19 @@ public class FluidoWallpaper extends WallpaperService {
             }
         }
 
+        private long lastGravEvt, lastReReg; private int nGrav;
+        private void registerSensors() {
+            sensors.unregisterListener(this);
+            lastGravEvt = lastReReg = SystemClock.uptimeMillis();
+            Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            if (g == null) g = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
+            Sensor la = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+            if (la != null) sensors.registerListener(this, la, SensorManager.SENSOR_DELAY_GAME);
+            Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);   // crudo y rápido: para los toques atrás
+            if (acc != null && acc != g) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST);
+            else if (acc != null) { sensors.unregisterListener(this, acc); sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_FASTEST); }
+        }
         private void startLoop() {
             if (!visible || holder == null || running) return;
             running = true;
@@ -150,6 +158,8 @@ public class FluidoWallpaper extends WallpaperService {
                     sim.charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL;
                 }
             }
+            // si el sistema dejó de mandar la inclinación (pasa en algunos lanzadores al volver al inicio), se vuelve a pedir
+            if (visible && now - lastGravEvt > 1500 && now - lastReReg > 3000) registerSensors();
             // ahorro de batería: con todo quieto, solo 15 cuadros por segundo
             frameN++;
             if (sim.activity() > .25f) idleSince = 0; else if (idleSince == 0) idleSince = now;
@@ -199,7 +209,7 @@ public class FluidoWallpaper extends WallpaperService {
                 long now = SystemClock.uptimeMillis();
                 if (Math.hypot(x, y) > 6 && now - lastShake > 120) { lastShake = now; sim.shake(x, y); }
             } else {
-                sim.setGravity(x, y);
+                sim.setGravity(x, y); lastGravEvt = SystemClock.uptimeMillis(); nGrav++;
             }
         }
 
@@ -220,7 +230,13 @@ public class FluidoWallpaper extends WallpaperService {
             return null;
         }
 
-        private int fingers; private boolean moved, strokeOk;
+        private int fingers; private boolean moved, strokeOk, liked; private float likeX, likeY;
+        private final Runnable likeHold = () -> {                 // mantener dos dedos quietos: me gusta (se guarda como favorita)
+            if (active == null) return;
+            liked = true; moved = true;
+            String label = Store.addFavorite(FluidoWallpaper.this, active); sim.heartT = 1.6f;
+            toast("♥ Me gusta: " + label);
+        };
         @Override
         public void onTouchEvent(MotionEvent e) {
             lastRawTouch = SystemClock.uptimeMillis(); idleSince = 0;
@@ -232,24 +248,38 @@ public class FluidoWallpaper extends WallpaperService {
                     np = 0; strokeOk = !sim.dragging();
                     break;
                 case MotionEvent.ACTION_POINTER_DOWN:
-                    fingers = Math.max(fingers, e.getPointerCount()); break;
+                    fingers = Math.max(fingers, e.getPointerCount());
+                    handler.removeCallbacks(likeHold);
+                    if (e.getPointerCount() == 2) { likeX = e.getX(1); likeY = e.getY(1); handler.postDelayed(likeHold, 650); }   // dos dedos quietos: me gusta
+                    break;
                 case MotionEvent.ACTION_MOVE:
-                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > 40) moved = true;
+                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > 40) { moved = true; handler.removeCallbacks(likeHold); }
+                    if (e.getPointerCount() >= 2 && Math.hypot(e.getX(1) - likeX, e.getY(1) - likeY) > 40) handler.removeCallbacks(likeHold);
                     if (strokeOk && fingers == 1 && np < stroke.length - 1) { stroke[np++] = e.getX(); stroke[np++] = e.getY(); }
                     sim.touchMove(e.getX(), e.getY()); break;
+                case MotionEvent.ACTION_POINTER_UP:
+                    handler.removeCallbacks(likeHold); break;
                 case MotionEvent.ACTION_UP:
+                    handler.removeCallbacks(likeHold);
                     sim.touchUp();
+                    if (liked) { liked = false; break; }
                     // toque corto sin arrastrar: cuenta para los gestos (1 dedo: hilo, 2 dedos: pez)
                     if (!moved && SystemClock.uptimeMillis() - downT < 350) {
                         nFigureTap++;
+                        if (fingers >= 3 && active != null) {                // tres dedos: no me gusta, no vuelve a salir
+                            String label = Store.banCombo(FluidoWallpaper.this, active);
+                            active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true;
+                            toast("✕ No volverá a salir: " + label);
+                            break;
+                        }
                         boolean used = sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
-                        if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(active, rnd); applyPending = true; }   // dos dedos: otra combinación
+                        if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true; }   // dos dedos: otra combinación
                     } else if (moved && strokeOk && fingers == 1 && active != null && HeartRecognizer.isHeart(stroke, np / 2)) {
                         String label = Store.addFavorite(FluidoWallpaper.this, active); sim.heartT = 1.6f;   // corazón: guardar esta estética
                         toast("♥ Guardada: " + label);
                     }
                     break;
-                case MotionEvent.ACTION_CANCEL: sim.touchUp(); break;
+                case MotionEvent.ACTION_CANCEL: handler.removeCallbacks(likeHold); sim.touchUp(); break;
             }
         }
 

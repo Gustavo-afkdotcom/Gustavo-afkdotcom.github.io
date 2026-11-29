@@ -104,6 +104,33 @@ final class Store {
         Aesthetics.lockClock(base, c, null);   // la hora conserva su tamaño
         return c;
     }
+    static final String KEY_BAN = "ban", KEY_CURRENT = "current", KEY_SKIP = "skip";
+    /** Restricciones guardadas desde la app o con el gesto de "no me gusta". */
+    static Aesthetics.Ban ban(Context ctx) {
+        Aesthetics.Ban b = new Aesthetics.Ban();
+        try {
+            JSONObject o = new JSONObject(prefs(ctx).getString(KEY_BAN, "{}"));
+            String[] keys = {"fluid", "led", "hue", "combo"};
+            java.util.Set<?>[] sets = {b.fluid, b.led, b.hue, b.combo};
+            for (int k = 0; k < keys.length; k++) {
+                JSONArray a = o.optJSONArray(keys[k]);
+                if (a != null) for (int i = 0; i < a.length(); i++) ((java.util.Set<String>) sets[k]).add(a.optString(i));
+            }
+        } catch (Exception ignored) {}
+        return b;
+    }
+    /** "No me gusta": esta combinación exacta no vuelve a salir. Devuelve su etiqueta. */
+    static String banCombo(Context ctx, Cfg c) {
+        String label = Aesthetics.label(c);
+        try {
+            JSONObject o = new JSONObject(prefs(ctx).getString(KEY_BAN, "{}"));
+            JSONArray a = o.optJSONArray("combo"); if (a == null) { a = new JSONArray(); o.put("combo", a); }
+            boolean has = false; for (int i = 0; i < a.length(); i++) if (label.equals(a.optString(i))) has = true;
+            if (!has) a.put(label);
+            prefs(ctx).edit().putString(KEY_BAN, o.toString()).apply();
+        } catch (Exception ignored) {}
+        return label;
+    }
     static final String KEY_DIGITS = "digits";
     /** Récord por último dígito de la hora y la hora en que se hizo. */
     static void loadDigitRecords(Context ctx, Sim sim) {

@@ -129,8 +129,17 @@ public final class Sim {
         rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(Hs / ((float) W / cols)));
         int n = cols * rows;
         pixels = new int[n]; dens = new float[n]; dens2 = new float[n]; spd = new float[n]; shp = new float[n];
+        // el pez sigue nadando aunque cambie la combinación (no se reinicia)
+        Body fb = bodies != null && creature == PEZ ? creatureBody() : null;
+        float fx = fb != null ? fb.x / WW : 0, fy = fb != null ? fb.y / WH : 0, fvx = fb != null ? fb.vx : 0, fvy = fb != null ? fb.vy : 0;
+        float fHead = heading, fMorph = morph, fShrink = shrink, fWag = wag;
         drawFit();
         initSim();
+        Body nb = fb != null && allowFish ? creatureBody() : null;
+        if (nb != null) {
+            creature = PEZ; nb.x = fx * WW; nb.y = fy * WH; nb.vx = fvx; nb.vy = fvy;
+            heading = fHead; nb.a = fHead; morph = fMorph; shrink = fShrink; wag = fWag;
+        }
     }
 
     boolean hasShapes() { return !"ninguna".equals(C.shape); }

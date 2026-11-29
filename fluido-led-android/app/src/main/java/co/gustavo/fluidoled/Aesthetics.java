@@ -48,6 +48,24 @@ public final class Aesthetics {
         return c;
     }
 
+    /** Lo que no quieres que salga en las combinaciones aleatorias: fluidos, estilos de LED, colores y combinaciones exactas. */
+    public static final class Ban {
+        public final java.util.Set<String> fluid = new java.util.HashSet<>(), led = new java.util.HashSet<>(), hue = new java.util.HashSet<>(), combo = new java.util.HashSet<>();
+        boolean empty() { return fluid.isEmpty() && led.isEmpty() && hue.isEmpty() && combo.isEmpty(); }
+        public boolean allows(Cfg c) {
+            if (fluid.contains(c.fluid) || led.contains(c.led) || hue.contains(colorName(c.color))) return false;
+            if (c.mix > 0 && hue.contains(colorName(c.color2))) return false;
+            return !combo.contains(label(c));
+        }
+    }
+    /** Combinación aleatoria que respeta lo restringido (si todo está restringido, se rinde tras muchos intentos). */
+    public static Cfg random(Cfg base, Random r, Ban ban) {
+        Cfg c = random(base, r);
+        if (ban == null || ban.empty()) return c;
+        for (int i = 0; i < 120 && !ban.allows(c); i++) c = random(base, r);
+        return c;
+    }
+
     /** LEDs por píxel de la fuente de la hora con estos ajustes (misma regla que Sim.buildClock, ancho 300). */
     static int clockNl(Cfg c) {
         float WW = 300, lw = WW / Math.max(4, c.cols), fw = 25;

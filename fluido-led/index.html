@@ -74,7 +74,22 @@
   <div class="row" id="o-estetica"></div>
   <div id="fav-box" style="display:none">
     <div class="row" style="margin-top:10px"><button class="chip" id="b-random">Probar combinación aleatoria</button><button class="chip" id="b-heart">♥ Guardar como favorita</button></div>
-    <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor. En el fondo o en el juego: <b>toque con dos dedos</b> = otra combinación; <b>dibuja un corazón</b> con el dedo = se guarda como favorita.</div>
+    <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor.<br>
+    En el fondo (inicio) o en el juego:<br>
+    · <b>Toque con dos dedos</b> = otra combinación.<br>
+    · <b>Mantén dos dedos quietos</b> (medio segundo) = <b>me gusta</b>: se guarda como favorita.<br>
+    · <b>Toque con tres dedos</b> = <b>no me gusta</b>: esa combinación no vuelve a salir y cambia a otra.<br>
+    · También puedes dibujar un corazón con un dedo = me gusta.<br>
+    (El doble toque queda libre para apagar la pantalla.)</div>
+    <div class="note" id="cur-note" style="margin-top:8px"></div>
+    <div class="row"><button class="chip" id="b-like">♥ Me gusta la del fondo</button><button class="chip" id="b-dislike">✕ No me gusta la del fondo</button></div>
+    <h3>Que no salga en las aleatorias</h3>
+    <div class="note">Marca lo que no quieres ver. Tus favoritas se respetan siempre.</div>
+    <div class="row" id="ban-fluid"></div>
+    <div class="row" id="ban-led" style="margin-top:6px"></div>
+    <div class="row" id="ban-hue" style="margin-top:6px"></div>
+    <div class="note" style="margin-top:8px">Combinaciones que no te gustaron (toca una para que vuelva a salir):</div>
+    <div class="row" id="ban-combo"></div>
     <h3>Mis favoritas ♥</h3>
     <div class="themes" id="favthemes"></div>
   </div>
@@ -1196,11 +1211,40 @@ function lockClockCols(base, v) {
 function buildFavs() {
   if (!window.FluidoApp || !window.FluidoApp.getFavorites) return;
   $('fav-box').style.display = '';
+  buildBan();
   const el = $('favthemes'); el.innerHTML = '';
   let favs = []; try { favs = JSON.parse(window.FluidoApp.getFavorites() || '[]'); } catch (e) {}
   if (!favs.length) { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Todavía no hay favoritas: dibuja un corazón en el fondo o en el juego, o usa el botón ♥.'; el.appendChild(n); }
   favs.forEach((f, i) => el.appendChild(themeCard({name: f.label, desc: '♥ favorita', merge: true, cfg: lockClockCols(C, Object.assign({}, f.cfg))}, () => { window.FluidoApp.removeFavorite(i); buildPanel(); })));
 }
+const BAN_FLUID = {agua:'Agua', gas:'Humo', miel:'Lava'}, BAN_LED = {redondo:'LED redondo', cuadrado:'LED cuadrado', pixel:'Píxel'};
+const BAN_HUE = {rojo:0, naranja:25, 'ámbar':40, amarillo:55, lima:80, verde:115, esmeralda:145, turquesa:170, cian:190, azul:220, 'índigo':245, violeta:275, magenta:305, rosa:335};
+function buildBan() {
+  if (!window.FluidoApp || !window.FluidoApp.getBan) return;
+  let ban = {}; try { ban = JSON.parse(window.FluidoApp.getBan() || '{}'); } catch (e) {}
+  for (const k of ['fluid', 'led', 'hue', 'combo']) if (!Array.isArray(ban[k])) ban[k] = [];
+  const store = () => { try { window.FluidoApp.setBan(JSON.stringify(ban)); } catch (e) {} };
+  const group = (id, key, map, swatch) => {
+    const el = $(id); el.innerHTML = '';
+    for (const v of Object.keys(map)) {
+      const b = document.createElement('button'); b.className = 'chip';
+      const off = ban[key].includes(v);
+      b.innerHTML = (swatch ? '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;background:hsl(' + map[v] + ',90%,55%)"></span>' : '') + (swatch ? v : map[v]);
+      if (off) { b.style.textDecoration = 'line-through'; b.style.opacity = '.45'; }
+      b.addEventListener('click', () => { const i = ban[key].indexOf(v); if (i >= 0) ban[key].splice(i, 1); else ban[key].push(v); store(); buildBan(); });
+      el.appendChild(b);
+    }
+  };
+  group('ban-fluid', 'fluid', BAN_FLUID); group('ban-led', 'led', BAN_LED); group('ban-hue', 'hue', BAN_HUE, true);
+  const cb = $('ban-combo'); cb.innerHTML = '';
+  if (!ban.combo.length) { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Ninguna todavía.'; cb.appendChild(n); }
+  ban.combo.forEach((l, i) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = '✕ ' + l; b.addEventListener('click', () => { ban.combo.splice(i, 1); store(); buildBan(); }); cb.appendChild(b); });
+  try { const cur = window.FluidoApp.current(); $('cur-note').textContent = cur ? 'En el fondo ahora: ' + cur : ''; } catch (e) {}
+}
+if (window.FluidoApp && window.FluidoApp.likeCurrent) {
+  $('b-like').addEventListener('click', () => { try { const l = window.FluidoApp.likeCurrent(); if (l) toast('♥ Guardada: ' + l); buildPanel(); } catch (e) {} });
+  $('b-dislike').addEventListener('click', () => { try { const l = window.FluidoApp.dislikeCurrent(); if (l) toast('✕ No volverá a salir: ' + l); setTimeout(buildPanel, 600); } catch (e) {} });
+} else { $('b-like').style.display = 'none'; $('b-dislike').style.display = 'none'; }
 $('b-random').addEventListener('click', () => {
   try { const l = JSON.parse(window.FluidoApp.randomLooks(JSON.stringify(C))); Object.assign(C, l); save(); resize(); buildPanel(); } catch (e) {}
 });
