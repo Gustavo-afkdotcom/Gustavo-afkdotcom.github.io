@@ -289,9 +289,43 @@ public final class Sim {
         if (C.c24 == 0) { hh = hh % 12; if (hh == 0) hh = 12; }
         return (C.c24 != 0 ? String.format("%02d", hh) : String.valueOf(hh)) + ":" + String.format("%02d", mm);
     }
+    // animación al desbloquear: los números de abajo se sueltan y flotan hasta arriba
+    float[] ckBoxes = new float[0]; int[] ckBoxGlyph = new int[0]; float ckY0, ckFpx, ckFpy; int ckGlyphs;
+    boolean clockAnim; float animT, animFromDY; float[] animJx, animJy, animDelay; byte[] animMask;
+    static final float ANIM_DUR = 1.8f;
     public synchronized void setClockBottom(boolean b) {
         if (b == clockBottom) return;
+        float fromY0 = ckY0; boolean had = ckOn && ckBoxes.length > 0;
         clockBottom = b; buildClock(true);
+        if (!b && had && fromY0 > ckY0) {                       // se desbloqueó: de abajo hacia arriba
+            animFromDY = fromY0 - ckY0; animT = 0; clockAnim = true;
+            int nb = ckBoxes.length / 2;
+            animJx = new float[nb]; animJy = new float[nb];
+            for (int i = 0; i < nb; i++) { float a = rnd.nextFloat() * 6.283f, m = .4f + rnd.nextFloat() * .6f; animJx[i] = (float) Math.cos(a) * m; animJy[i] = (float) Math.sin(a) * m; }
+            animDelay = new float[ckGlyphs];
+            for (int g = 0; g < ckGlyphs; g++) animDelay[g] = g * .13f + rnd.nextFloat() * .1f;
+        } else clockAnim = false;
+    }
+    static float easeInOut(float p) { return p < .5f ? 4 * p * p * p : 1 - (float) Math.pow(-2 * p + 2, 3) / 2; }
+    /** Marca los LEDs de la hora en su posición animada (cada píxel de la fuente es una caja de fpx x fpy). */
+    void markAnimatedClock() {
+        int n = cols * rows;
+        if (animMask == null || animMask.length != n) animMask = new byte[n];
+        java.util.Arrays.fill(animMask, (byte) 0);
+        float lw = WW / cols, lh = WH / rows, hbx = ckFpx * .5f, hby = ckFpy * .5f, fp = Math.max(ckFpx, ckFpy);
+        if (animJx == null || animJx.length < ckBoxes.length / 2) { clockAnim = false; return; }   // cambió el minuto en plena animación
+        for (int i = 0, k = 0; k < ckBoxes.length; i++, k += 2) {
+            int g = Math.min(ckBoxGlyph[i], animDelay.length - 1);
+            float p = Math.max(0, Math.min(1, (animT - animDelay[g]) / ANIM_DUR)), e = easeInOut(p), lift = (float) Math.sin(Math.PI * p);
+            float sway = fp * .9f * lift * (float) Math.sin(p * Math.PI * 3 + g * 1.3f);          // ondula de lado mientras sube
+            float bx = ckBoxes[k] + sway + animJx[i] * fp * .7f * lift;                              // los píxeles se sueltan un poco
+            float by = ckBoxes[k + 1] + animFromDY * (1 - e) + animJy[i] * fp * .5f * lift;
+            int x0 = (int) Math.ceil((bx - hbx) / lw - .5f), x1 = (int) Math.floor((bx + hbx) / lw - .5f);
+            int y0 = (int) Math.ceil((by - hby) / lh - .5f), y1 = (int) Math.floor((by + hby) / lh - .5f);
+            if (x1 < x0) x1 = x0; if (y1 < y0) y1 = y0;
+            for (int y = Math.max(0, y0); y <= Math.min(rows - 1, y1); y++)
+                for (int x = Math.max(0, x0); x <= Math.min(cols - 1, x1); x++) animMask[y * cols + x] = 1;
+        }
     }
     public void buildClock(boolean force) {
         ckOn = C.clock != 0;
@@ -308,7 +342,7 @@ public final class Sim {
         float x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw;
         float y0 = Math.round((clockBottom ? WH * .86f - 7 * fpy : WH * .2f) / lh) * lh;
         float[] hl = new float[40]; int nh = 0;
-        float[] boxes = new float[400]; int nbx = 0; float cx = x0;
+        float[] boxes = new float[400]; int nbx = 0; float cx = x0; int[] bg = new int[200];
         int nTxt = txt.length();
         for (int ci = 0; ci < nTxt; ci++) {
             char ch = txt.charAt(ci);
@@ -316,7 +350,7 @@ public final class Sim {
             String[] g = FONT.get(ch);
             for (int r = 0; r < 7; r++) for (int c = 0; c < g[r].length(); c++) {
                 char k = g[r].charAt(c);
-                if (k == '1' && nbx < boxes.length - 1) { boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
+                if (k == '1' && nbx < boxes.length - 1) { bg[nbx / 2] = ci; boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
                 if (k == 'H' && holeHere && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
             }
             if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 4.5f * fpy; colonH = fpy * .5f; }   // punto de abajo de los dos puntos
@@ -339,6 +373,7 @@ public final class Sim {
         }
         ckGw = gw; ckGh = gh; ckD = d;
         holes = java.util.Arrays.copyOf(hl, nh); holeHX = fpx * .5f; holeHY = fpy * .5f;
+        ckBoxes = java.util.Arrays.copyOf(boxes, nbx); ckBoxGlyph = java.util.Arrays.copyOf(bg, nbx / 2); ckY0 = y0; ckFpx = fpx; ckFpy = fpy; ckGlyphs = nTxt;
     }
     float sdfClock(float x, float y) {
         if (ckD == null) return 99;
@@ -401,7 +436,7 @@ public final class Sim {
         return (drD[o] * (1 - tx) + drD[o + 1] * tx) * (1 - ty) + (drD[o + cols] * (1 - tx) + drD[o + cols + 1] * tx) * ty;
     }
     boolean hasStatic() { return ckOn || drAny; }
-    float sdfStatic(float x, float y) { float a = ckOn ? sdfClock(x, y) : 99, b = drAny ? sdfDraw(x, y) : 99; return Math.min(a, b); }
+    float sdfStatic(float x, float y) { float a = ckOn && !clockAnim ? sdfClock(x, y) : 99, b = drAny ? sdfDraw(x, y) : 99; return Math.min(a, b); }
 
     // ---------------- paso de simulación ----------------
     void buildGrid() {
@@ -875,6 +910,7 @@ public final class Sim {
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
         heartT = Math.max(0, heartT - el / 1000f);
+        if (clockAnim) { animT += el / 1000f; if (animT > ANIM_DUR + .7f) clockAnim = false; }
         if (armed) { armedT -= el / 1000f; if (armedT <= 0) { armed = false; if (creature == PAUSA) creature = BALA; } }   // si no anclas, sigue cayendo
         if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
         rasterize();
@@ -989,12 +1025,14 @@ public final class Sim {
         float s = 0; int c = 0; for (int id = 0; id < n; id++) if (dens[id] > mx * .5f) { s += dens[id]; c++; }
         float lvl = c > 0 ? s / c : 1; fullLevel = fullLevel > 0 ? fullLevel + (lvl - fullLevel) * .05f : lvl;
         boolean hasB = bodies.length > 0, hasC = ckOn || drAny, cont = isContainer();
+        if (clockAnim) markAnimatedClock();
+        if (clockAnim && animMask == null) clockAnim = false;
         if (hasB || hasC) for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
             float wx = (x + .5f) * lw, wy = (y + .5f) * lh;
             float v = hasB ? sdfShapes(wx, wy) : 1e9f;
             if (drAny && drG[id] != 0) v = -1e6f;
-            if (ckOn && sdfClock(wx, wy) < 0) v = -2e6f;
-            for (int h = 0; h < holes.length; h += 2)
+            if (ckOn && (clockAnim ? animMask[id] != 0 : sdfClock(wx, wy) < 0)) v = -2e6f;
+            if (!clockAnim) for (int h = 0; h < holes.length; h += 2)
                 if (Math.abs(wx - holes[h]) < holeHX && Math.abs(wy - holes[h + 1]) < holeHY) { v = -3e6f; break; }
             shp[id] = v;
         }
