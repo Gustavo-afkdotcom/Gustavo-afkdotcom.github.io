@@ -756,6 +756,10 @@ public final class Sim {
     public boolean fishOn; int fishSt; float fX, fY, fHead, fWag, fT, fishDue;   // el pez
     public float fishGrow; long fishBorn, nextMeal; float eatX, eatY;
     float hX = -1, hY = -1;                                          // la huella: donde pediste la bola
+    // puntaje de cada tiro (desde que sale la bola hasta que entra por la cámara): empieza en 1000,
+    // cada choque con los números resta 40 y cada segundo resta 10
+    public float wpPts = -1; public boolean wpDone; float hitCool;
+    void newRound() { wpPts = 1000; wpDone = false; }
     boolean wantDeliver;
     float ledW() { return Math.max(WW / cols, WH / rows); }
     float ballR() { return ledW() * .45f; }
@@ -770,7 +774,7 @@ public final class Sim {
         if (ballSt == B_CARRY) { wantDeliver = true; return; }
         if (ballSt == B_FREE) { launch(bX, bY); return; }            // la bola ya está afuera: un golpe hacia la huella
         bX = WW / 2; bY = WH - ballR() - .5f;                        // sale del puerto de carga
-        launch(bX, bY);
+        launch(bX, bY); newRound();
     }
     /** Lanza la bola para que suba hasta la altura de la huella (según la inclinación, sale más o menos fuerte). */
     void launch(float ox, float oy) {
@@ -793,7 +797,8 @@ public final class Sim {
         float dt = 1f, sec = 1 / 60f, now = tClock;
         // ---- bola ----
         if (ballSt == B_LAUNCH || ballSt == B_FREE) {
-            bT += sec;
+            bT += sec; hitCool -= sec;
+            if (wpPts > 0 && !wpDone) wpPts = Math.max(0, wpPts - 10 * sec);
             float ax = gx * 1.3f, ay = gy * 1.3f;
             boolean launching = ballSt == B_LAUNCH;
             if (launching && (bVX * ax + bVY * ay > 0 || bT > 3)) { ballSt = B_FREE; launching = false; }   // ya va cayendo
@@ -821,7 +826,10 @@ public final class Sim {
                     float l = hypot(nx, ny); if (l < 1e-4f) { nx = -bVX; ny = -bVY; l = Math.max(1e-4f, hypot(nx, ny)); }
                     nx /= l; ny /= l; bX += nx * (r - d); bY += ny * (r - d);
                     float vn = bVX * nx + bVY * ny;
-                    if (vn < 0) { bVX -= (1 + rest) * vn * nx; bVY -= (1 + rest) * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45))); }
+                    if (vn < 0) {
+                        bVX -= (1 + rest) * vn * nx; bVY -= (1 + rest) * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45)));
+                        if (-vn > .5f && hitCool <= 0 && !wpDone && wpPts > 0) { wpPts = Math.max(0, wpPts - 40); hitCool = .15f; }   // chocó con los números
+                    }
                 }
                 if (fishOn && fishSt != F_OUT) {                                     // la bola rebota en el pez
                     float d = fishSdf(bX, bY);
@@ -835,7 +843,7 @@ public final class Sim {
                     }
                 }
                 if (hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {           // entró por la cámara
-                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f;
+                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true;
                     if (!fishOn && fishDue <= 0) fishDue = .9f;                     // ...y adentro hay un pez
                     else if (fishOn && fishSt == F_SWIM) { fishSt = F_FETCH; wantDeliver = hX >= 0; fT = 0; }
                     break;
@@ -892,14 +900,14 @@ public final class Sim {
                     // si la gravedad la lleva hacia la huella, la suelta afuera de la cámara; si no, se la lleva
                     float gl = hypot(gx, gy), dx = hX - camX(), dy = hY - camY(), dl = hypot(dx, dy);
                     boolean gravityBrings = fromHole && gl > .05f && dl > 1 && (gx * dx + gy * dy) / (gl * dl) > .8f;
-                    if (gravityBrings || !wantDeliver || hX < 0) { ballSt = B_FREE; bX = mouthX; bY = mouthY; bVX = (float) Math.cos(fHead) * .5f; bVY = (float) Math.sin(fHead) * .5f; fishSt = F_SWIM; }
+                    if (gravityBrings || !wantDeliver || hX < 0) { newRound(); ballSt = B_FREE; bX = mouthX; bY = mouthY; bVX = (float) Math.cos(fHead) * .5f; bVY = (float) Math.sin(fHead) * .5f; fishSt = F_SWIM; }
                     else fishSt = F_CARRY;
                 }
                 break;
             case F_CARRY:                                             // la lleva en la boca hasta la huella
                 tx = hX; ty = hY;
                 bX = mouthX; bY = mouthY;
-                if (hypot(mouthX - hX, mouthY - hY) < ledW() * 1.5f || fT > 20) { ballSt = B_FREE; bVX = bVY = 0; wantDeliver = false; fishSt = F_SWIM; fT = 0; }
+                if (hypot(mouthX - hX, mouthY - hY) < ledW() * 1.5f || fT > 20) { ballSt = B_FREE; bVX = bVY = 0; wantDeliver = false; fishSt = F_SWIM; fT = 0; newRound(); }
                 break;
             case F_HOME:                                              // vuelve a la cámara
                 tx = camX(); ty = camY();
@@ -1522,6 +1530,11 @@ public final class Sim {
                 float d = hypot((x + .5f) * lw - rippleX, (y + .5f) * lh - rippleY);
                 if (Math.abs(d - rad) < th && overlay[id] == 0) overlay[id] = 6;
             }
+        }
+        if (!gameMode && wpPts >= 0) {                     // puntaje del tiro, pequeño arriba a la derecha (debajo de la barra de estado)
+            String t = String.valueOf(Math.round(wpPts));
+            int y0 = Math.max(1, Math.round(rows * .045f));
+            if (!wpDone || ((int) (tClock * 2) % 2 == 0) || tClock % 4 > 1.5f) miniText(t, cols - 2 - t.length() * 4 + 1, y0, (byte) 1);
         }
         if (gameOn()) {                                   // puntaje de este minuto (izquierda) y récord (derecha)
             String sc = String.valueOf(score), bs = String.valueOf(best);
