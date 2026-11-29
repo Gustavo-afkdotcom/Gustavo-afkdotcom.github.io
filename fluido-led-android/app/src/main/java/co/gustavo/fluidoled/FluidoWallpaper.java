@@ -40,7 +40,8 @@ public class FluidoWallpaper extends WallpaperService {
         private long lastFrame, lastDiag, lastLockCheck, lastBattery, idleSince;
         private int frameN;
         private int savedBest;
-        private int nTouch, nCommand, nBackTap, nFigureTap;
+        private int nTouch, nCommand, nBackTap, nFigureTap, maxPtr, nCancel, cmdExtra;
+        private final StringBuilder gestLog = new StringBuilder(); private String lastTouchInfo = "";
         private String lastCommand = "";
 
         /** Guarda lo que el fondo está recibiendo para que la app lo muestre (diagnóstico). */
@@ -50,7 +51,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 27); o.put("grav", nGrav);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 28); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -223,7 +224,10 @@ public class FluidoWallpaper extends WallpaperService {
         @Override
         public Bundle onCommand(String action, int x, int y, int z, Bundle extras, boolean resultRequested) {
             nCommand++; lastCommand = action;
+            if (WallpaperManager.COMMAND_SECONDARY_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) { cmdExtra++; return null; }
             if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
+                int f = 1 + cmdExtra; cmdExtra = 0;
+                if (f > 1) { nFigureTap++; addTap(f, x, y); return null; }
                 sim.touchDown(x, y);
                 handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
                 nFigureTap++; addTap(1, x, y);
@@ -247,6 +251,10 @@ public class FluidoWallpaper extends WallpaperService {
             int f = seqFingers, n = seqCount; seqCount = 0;
             if (n == 0) return;
             idleSince = 0;
+            String what = f == 1 && n >= 3 ? "bola" : f == 2 && n >= 3 ? "cámara / pez" : f >= 3 && n >= 3 ? "azar / predeterminada" : f >= 3 && n == 2 ? "siguiente" : f >= 3 ? "no me gusta" : "nada";
+            String line = f + (f == 1 ? " dedo" : " dedos") + " × " + n + " → " + what;
+            gestLog.insert(0, line + "\n"); if (gestLog.length() > 400) gestLog.setLength(400);
+            if (n >= 2 || f >= 2) toast(line);            // así ves qué contó el fondo
             if (f == 1 && n >= 3) sim.spawnBall(seqX, seqY);
             else if (f == 2 && n >= 3) sim.cameraGesture();
             else if (f >= 3 && n >= 3) {
@@ -304,7 +312,7 @@ public class FluidoWallpaper extends WallpaperService {
                     np = 0; strokeOk = !sim.dragging();
                     break;
                 case MotionEvent.ACTION_POINTER_DOWN:
-                    fingers = Math.max(fingers, e.getPointerCount());
+                    fingers = Math.max(fingers, e.getPointerCount()); maxPtr = Math.max(maxPtr, fingers);
                     handler.removeCallbacks(likeHold);
                     if (e.getPointerCount() == 2) { likeX = e.getX(1); likeY = e.getY(1); handler.postDelayed(likeHold, 650); }   // dos dedos quietos: me gusta
                     break;
@@ -320,6 +328,7 @@ public class FluidoWallpaper extends WallpaperService {
                     sim.touchUp();
                     if (liked) { liked = false; break; }
                     // toque corto sin arrastrar: se cuenta según cuántos dedos y se decide al terminar la serie
+                    lastTouchInfo = fingers + " dedo(s), " + (SystemClock.uptimeMillis() - downT) + " ms" + (moved ? ", se movió" : "");
                     if (!moved && SystemClock.uptimeMillis() - downT < 350) {
                         nFigureTap++;
                         addTap(fingers, downX, downY);
@@ -328,7 +337,7 @@ public class FluidoWallpaper extends WallpaperService {
                         toast("♥ Guardada: " + label);
                     }
                     break;
-                case MotionEvent.ACTION_CANCEL: handler.removeCallbacks(likeHold); sim.touchUp(); break;
+                case MotionEvent.ACTION_CANCEL: nCancel++; lastTouchInfo = fingers + " dedo(s): el sistema canceló el toque"; handler.removeCallbacks(likeHold); sim.touchUp(); break;
             }
         }
 

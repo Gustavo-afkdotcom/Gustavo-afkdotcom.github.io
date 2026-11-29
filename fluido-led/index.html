@@ -1128,7 +1128,12 @@ function showDiag() {
     '\nToques contados sobre la figura: ' + d.fig +
     '\nToques atrás detectados: ' + d.back +
     '\nGolpe más fuerte reciente: ' + d.peak + ' m/s² (umbral ' + d.th + ')' +
-    '\nLecturas del sensor por segundo: ' + d.rate;
+    '\nLecturas del sensor por segundo: ' + d.rate +
+    '\nMáximo de dedos que llegaron a la vez: ' + (d.maxPtr ?? '?') +
+    '\nToques cancelados por el sistema: ' + (d.cancel ?? '?') +
+    '\nÚltimo toque: ' + (d.lastTouch || '—') +
+    '\nInclinación (lecturas): ' + (d.grav ?? '?') +
+    '\nGestos contados (el más reciente arriba):\n' + (d.seq || '—');
 }
 let diagTimer = 0;
 function openPanel() { buildPanel(); panel.classList.add('open'); hideHint(); showDiag(); clearInterval(diagTimer); diagTimer = setInterval(showDiag, 1000); }
