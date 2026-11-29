@@ -130,14 +130,14 @@ public final class Sim {
         int n = cols * rows;
         pixels = new int[n]; dens = new float[n]; dens2 = new float[n]; spd = new float[n]; shp = new float[n];
         // el pez sigue nadando aunque cambie la combinación (no se reinicia)
-        Body fb = bodies != null && creature == PEZ ? creatureBody() : null;
+        int fCre = creature; Body fb = bodies != null && (creature == PEZ || creature == BALA) ? creatureBody() : null;
         float fx = fb != null ? fb.x / WW : 0, fy = fb != null ? fb.y / WH : 0, fvx = fb != null ? fb.vx : 0, fvy = fb != null ? fb.vy : 0;
         float fHead = heading, fMorph = morph, fShrink = shrink, fWag = wag;
         drawFit();
         initSim();
-        Body nb = fb != null && allowFish ? creatureBody() : null;
+        Body nb = fb != null && (allowFish || fCre == BALA) ? creatureBody() : null;
         if (nb != null) {
-            creature = PEZ; nb.x = fx * WW; nb.y = fy * WH; nb.vx = fvx; nb.vy = fvy;
+            creature = fCre; nb.x = fx * WW; nb.y = fy * WH; nb.vx = fvx; nb.vy = fvy;
             heading = fHead; nb.a = fHead; morph = fMorph; shrink = fShrink; wag = fWag;
         }
     }
@@ -336,7 +336,7 @@ public final class Sim {
         float s = 0; int n = 0;
         for (int i = 0; i < N; i += 6) { s += Math.abs(vx[i]) + Math.abs(vy[i]); n++; }
         float a = n > 0 ? s / n : 0;
-        if (creature != IDLE || clockAnim || touching || dropping || rippleT > 0 || heartT > 0 || goalT > 0) a += 10;
+        if (wpScreen > 0 || wpBack > 0 || creature != IDLE || clockAnim || touching || dropping || rippleT > 0 || heartT > 0 || goalT > 0) a += 10;
         if (!"off".equals(C.hg) && (C.flow > 0 || charging) ) a += 10;
         if (hypot(gx - sgx * C.grav / 100f, gy - sgy * C.grav / 100f) > .01f) a += 10;   // el cel se está inclinando
         return a;
@@ -672,18 +672,36 @@ public final class Sim {
     public synchronized boolean screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
         if (b == null) return false;
-        if (!gameMode) {                                          // fondo de pantalla: 3 toques = pez (y otros 3 = anillo otra vez)
-            if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
-            sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
-            if (sBurst >= 3) { toggleFish(b); sBurst = 0; return true; }
-            return false;
-        }
+        if (!gameMode) { wpTap(true); return false; }            // fondo: se cuentan y se deciden al terminar la serie
         boolean ball = creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO;
         if (!ball) return false;                                  // con el anillo quieto los toques no hacen nada (dos dedos: otra combinación)
         if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
         sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
         if (sBurst >= 3) { toRing(b); sBurst = 0; }
         return true;
+    }
+    // Fondo de pantalla: los toques se cuentan y, tras una pausa corta, 3 = pez y 4 = bola (lo mismo otra vez = anillo).
+    int wpScreen, wpBack; long wpScreenT, wpBackT;
+    void wpTap(boolean screen) {
+        long t = System.nanoTime() / 1_000_000L; tapShow = 1.6f; flash = .4f;
+        if (screen) { if (t - wpScreenT > 900) wpScreen = 0; wpScreen++; wpScreenT = t; burst = wpScreen; }
+        else { if (t - wpBackT > 900) wpBack = 0; wpBack++; wpBackT = t; burst = wpBack; }
+    }
+    void wpResolve() {
+        long t = System.nanoTime() / 1_000_000L;
+        if (wpScreen > 0 && t - wpScreenT > 550) { wpGesture(wpScreen); wpScreen = 0; }
+        if (wpBack > 0 && t - wpBackT > 550) { wpGesture(wpBack); wpBack = 0; }
+    }
+    void wpGesture(int n) {
+        Body b = creatureBody(); if (b == null) return;
+        if (n == 3) toggleFish(b);
+        else if (n == 4) toggleBall(b);
+    }
+    /** Bola que rueda con la inclinación del cel por encima de la hora (sin hoyos ni puntaje en el fondo). */
+    void toggleBall(Body b) {
+        if (creature == BALA) { toRing(b); return; }
+        creature = BALA; restT = 0; armed = false; b.vx = b.vy = 0; flash = 1;
+        g0x = gx; g0y = gy;                                       // como tengas el cel ahora cuenta como plano
     }
     /** Fondo de pantalla: el anillo se vuelve pez, o el pez vuelve a ser anillo. */
     void toggleFish(Body b) {
@@ -708,7 +726,7 @@ public final class Sim {
         burst++; lastTapMs = tMs; tapShow = 1.6f;
         Body b = creatureBody();
         if (b == null) return;
-        if (!gameMode) { if (burst == 3) toggleFish(b); return; }   // fondo: 3 toques atrás = pez / anillo
+        if (!gameMode) { wpTap(false); return; }                  // fondo: toques atrás, igual que en la pantalla
         if (burst == 3 && (creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO)) toRing(b);   // 3 toques: vuelve a ser anillo
 
     }
@@ -797,7 +815,7 @@ public final class Sim {
             }
             }
             if (impact > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (impact * 45)));   // vibración al rebotar
-            for (int h = 0; h < holes.length; h += 2) {    // los hoyos: si la bola pasa por uno, cae
+            for (int h = 0; gameMode && h < holes.length; h += 2) {    // los hoyos (solo en el juego): si la bola pasa por uno, cae
                 float dx = holes[h] - b.x, dy = holes[h + 1] - b.y;
                 // atracción suave solo dentro de la celda del hoyo (antes jalaba a través de las paredes y la bola quedaba pegada)
                 if (Math.abs(dx) < holeHX * .95f && Math.abs(dy) < holeHY * .95f) { b.vx += dx * .015f; b.vy += dy * .015f; }
@@ -1042,6 +1060,7 @@ public final class Sim {
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
         heartT = Math.max(0, heartT - el / 1000f);
+        if (!gameMode) wpResolve();
         dropStep(el);
         if (clockAnim) { animT += el / 1000f; if (animT > ANIM_DUR + .7f) clockAnim = false; }
         if (armed) { armedT -= el / 1000f; if (armedT <= 0) { armed = false; if (creature == PAUSA) creature = BALA; } }   // si no anclas, sigue cayendo

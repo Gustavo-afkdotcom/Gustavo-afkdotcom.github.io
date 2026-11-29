@@ -46,7 +46,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
         sim.configure(active, width, height);
         sim.best = savedBest;
         Store.loadDigitRecords(this, sim);
-        renderer.prepare(width, height, sim.cols, sim.rows, active.led, active.off != 0, sim.offColor());
+        renderer.prepare(width, height, sim.cols, sim.rows, cfg != null && cfg.liso != 0 ? "liso" : active.led, active.off != 0, sim.offColor());
         taps.sens = active.tsens / 100f;
     }
 

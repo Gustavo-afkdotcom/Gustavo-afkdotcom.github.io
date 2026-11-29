@@ -59,6 +59,7 @@ final class Store {
         c.flow = o.optInt("flow", c.flow);
         c.tsens = o.optInt("tsens", c.tsens);
         c.noche = o.optInt("noche", c.noche);
+        c.liso = o.optInt("liso", c.liso);
         c.gotas = o.optInt("gotas", c.gotas);
     }
 
@@ -103,6 +104,19 @@ final class Store {
         if (f != null && f.optJSONObject("cfg") != null) apply(c, f.optJSONObject("cfg"));
         Aesthetics.lockClock(base, c, null);   // la hora conserva su tamaño
         return c;
+    }
+    /** Gesto de dos dedos en el inicio: alterna entre la predeterminada (o tus favoritas) y el modo al azar. Devuelve true si quedó al azar. */
+    static boolean toggleAzar(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        try {
+            JSONObject o = new JSONObject(p.getString(KEY_CFG, "{}"));
+            String est = o.optString("estetica", "fija");
+            boolean toAzar = !"aleatoria".equals(est);
+            if (toAzar) { p.edit().putString("prevEst", est).apply(); o.put("estetica", "aleatoria"); }
+            else o.put("estetica", p.getString("prevEst", "fija"));
+            p.edit().putString(KEY_CFG, o.toString()).apply();
+            return toAzar;
+        } catch (Exception e) { return false; }
     }
     static final String KEY_BAN = "ban", KEY_CURRENT = "current", KEY_SKIP = "skip";
     /** Restricciones guardadas desde la app o con el gesto de "no me gusta". */

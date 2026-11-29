@@ -36,7 +36,7 @@ final class Share {
             Canvas cv = new Canvas(bmp);
             cv.drawColor(Color.BLACK);
             LedRenderer r = new LedRenderer();
-            r.prepare(W, H - band, sim.cols, sim.rows, c.led, c.off != 0, sim.offColor());
+            r.prepare(W, H - band, sim.cols, sim.rows, c.liso != 0 ? "liso" : c.led, c.off != 0, sim.offColor());
             r.draw(cv, sim.pixels, c.glow);
             r.recycle();
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

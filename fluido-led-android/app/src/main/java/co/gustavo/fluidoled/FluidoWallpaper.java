@@ -50,7 +50,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 24); o.put("grav", nGrav);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 25); o.put("grav", nGrav);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -70,7 +70,7 @@ public class FluidoWallpaper extends WallpaperService {
             sim.configure(active, width, height);
             Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_CURRENT, Store.looks(active).toString()).apply();   // para "me gusta" desde la app
             sim.best = savedBest = Store.prefs(FluidoWallpaper.this).getInt(GameActivity.KEY_BEST, 0);
-            renderer.prepare(width, height, sim.cols, sim.rows, active.led, active.off != 0, sim.offColor());
+            renderer.prepare(width, height, sim.cols, sim.rows, cfg != null && cfg.liso != 0 ? "liso" : active.led, active.off != 0, sim.offColor());
             taps.sens = active.tsens / 100f;
         }
         private void toast(String t) {
@@ -272,8 +272,12 @@ public class FluidoWallpaper extends WallpaperService {
                             toast("✕ No volverá a salir: " + label);
                             break;
                         }
-                        boolean used = sim.screenTap(fingers, SystemClock.uptimeMillis(), downX, downY);
-                        if (!used && fingers >= 2 && active != null) { active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true; }   // dos dedos: otra combinación
+                        if (fingers == 2) {                                // dos dedos: de tu predeterminada al azar, y de vuelta
+                            boolean azar = Store.toggleAzar(FluidoWallpaper.this);
+                            toast(azar ? "Al azar · dos dedos otra vez = tu predeterminada" : "Tu predeterminada");
+                            break;
+                        }
+                        sim.screenTap(1, SystemClock.uptimeMillis(), downX, downY);
                     } else if (moved && strokeOk && fingers == 1 && active != null && HeartRecognizer.isHeart(stroke, np / 2)) {
                         String label = Store.addFavorite(FluidoWallpaper.this, active); sim.heartT = 1.6f;   // corazón: guardar esta estética
                         toast("♥ Guardada: " + label);

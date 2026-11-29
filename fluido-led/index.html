@@ -76,7 +76,8 @@
     <div class="row" style="margin-top:10px"><button class="chip" id="b-random">Probar combinación aleatoria</button><button class="chip" id="b-heart">♥ Guardar como favorita</button></div>
     <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor.<br>
     En el fondo (inicio) o en el juego:<br>
-    · <b>Toque con dos dedos</b> = otra combinación.<br>
+    · <b>Toque con dos dedos</b> = de tu predeterminada pasa a <b>al azar</b>; otro toque con dos dedos vuelve a tu predeterminada. (En el juego: otra combinación.)<br>
+    · Para cambiar tu predeterminada: toca una favorita o un tema aquí, o ajusta los colores.<br>
     · <b>Mantén dos dedos quietos</b> (medio segundo) = <b>me gusta</b>: se guarda como favorita.<br>
     · <b>Toque con tres dedos</b> = <b>no me gusta</b>: esa combinación no vuelve a salir y cambia a otra.<br>
     · También puedes dibujar un corazón con un dedo = me gusta.<br>
@@ -114,6 +115,7 @@
 
   <h2>LEDs</h2>
   <div class="row" id="o-led"></div>
+  <div class="row" style="margin-top:8px"><button class="chip" id="t-liso">Sin puntos: fluido continuo, más realista</button></div>
   <div class="sl"><span>Columnas</span><input id="s-cols" type="range" min="10" max="64" step="1"><span id="v-cols"></span></div>
   <div class="sl"><span>Filas</span><input id="s-rows" type="range" min="0" max="140" step="1"><span id="v-rows"></span></div>
   <div class="sl"><span>Resplandor</span><input id="s-glow" type="range" min="0" max="100" step="1"><span id="v-glow"></span></div>
@@ -169,7 +171,7 @@
   <h3>Dificultad</h3><div class="row" id="o-holes"></div>
 
   <h2>Fondo de pantalla</h2>
-  <div class="note">En el fondo no se juega (deslizar es del lanzador): <b>3 toques</b> en la pantalla o atrás del cel y el anillo se vuelve pez; otros 3 y vuelve a ser anillo. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
+  <div class="note">En el fondo no se juega (deslizar es del lanzador): <b>3 toques</b> (en la pantalla o atrás del cel) = <b>pez</b>; <b>4 toques</b> = <b>bola</b> que rueda con la inclinación del cel (sin hoyos ni puntaje). Lo mismo otra vez = vuelve a ser anillo. El pez y la bola siguen aunque cambie la combinación. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
   <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button></div>
   <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
@@ -231,13 +233,13 @@ function getPal(k) {
   return palCache[k] = {deep: c.map(v => v * .32), mid: c, hi: mx(c, [255, 255, 255], .72), off: c.map(v => Math.round(v * .09 + 10))};
 }
 const colorCss = k => SWATCH[k] && !SWATCH[k].startsWith('conic') ? SWATCH[k] : isHex(k) ? k : k === 'arcoiris' ? '#f3f' : '#aaa';
-const ESTETICAS = {fija:'Fija (la que configuras aquí)', aleatoria:'Aleatoria: cambia cada vez que enciendes la pantalla', favoritas:'Rotar mis favoritas ♥'};
+const ESTETICAS = {fija:'Mi predeterminada (la que configuras aquí)', aleatoria:'Al azar: cambia cada vez que enciendes la pantalla', favoritas:'Rotar mis favoritas ♥'};
 const HOLES = {ultimo:'Difícil: un hoyo (último dígito)', minutos:'Media: dos hoyos (minutos)', todos:'Fácil: un hoyo en cada número'};
 const SCOLORS = {auto:null, blanco:[255,255,255], naranja:[255,122,26], fluido:null, rojo:[255,40,60]};
 const SCOL_SW = {auto:'linear-gradient(135deg,#fff 0 50%,#111 50% 100%)', blanco:'#fff', naranja:'#ff7a1a', fluido:'linear-gradient(135deg,#00beff,#ff28aa)', rojo:'#ff283c'};
 
 const DEF = {fluid:'agua', color:'cian', mix:0, color2:'ambar', led:'redondo', off:1, glow:45, cols:34, rows:0, fill:55, grav:100,
-             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'auto', clock:0, c24:1, csize:70, ccolor:'auto', asens:100, tsens:100, holes:'ultimo', estetica:'fija', noche:1, gotas:1, gear:1, hg:'off', flow:8, fast:0};
+             shape:'ninguna', nshapes:1, mode:'flota', size:30, scolor:'auto', clock:0, c24:1, csize:70, ccolor:'auto', asens:100, tsens:100, holes:'ultimo', estetica:'fija', liso:0, noche:1, gotas:1, gear:1, hg:'off', flow:8, fast:0};
 let C = Object.assign({}, DEF);
 let store = null; try { store = window.localStorage; } catch (e) {}
 try { const sv = store && JSON.parse(store.getItem('fluidoLed2') || 'null'); if (sv) { Object.assign(C, sv); if (sv.ccolor === undefined && sv.scolor) C.ccolor = sv.scolor; } } catch (e) {}
@@ -1011,8 +1013,45 @@ function rasterize() {
   sctx.putImageData(img, 0, 0);
 }
 
+// ---- modo sin puntos: B-spline cúbico a 5x5 por LED y un umbral suave (mismo cálculo que la app) ----
+const SF = 5; let midC = null, midX, midImg, sKey = '', sxi, sxw, syi, syw, hA, hR, hG, hB;
+function splineW(m, n) { const idx = new Int32Array(m * 4), w = new Float32Array(m * 4);
+  for (let o = 0; o < m; o++) { const u = (o + .5) / SF - .5, i = Math.floor(u), t = u - i, t2 = t * t, t3 = t2 * t;
+    const ww = [(1 - t) ** 3 / 6, (3 * t3 - 6 * t2 + 4) / 6, (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, t3 / 6];
+    for (let k = 0; k < 4; k++) { idx[o * 4 + k] = Math.max(0, Math.min(n - 1, i - 1 + k)); w[o * 4 + k] = ww[k]; } }
+  return [idx, w]; }
+function smoothMid() {
+  const mw = cols * SF, mh = rows * SF, key = cols + 'x' + rows;
+  if (key !== sKey) { sKey = key; midC = document.createElement('canvas'); midC.width = mw; midC.height = mh; midX = midC.getContext('2d'); midImg = midX.createImageData(mw, mh);
+    [sxi, sxw] = splineW(mw, cols); [syi, syw] = splineW(mh, rows); hA = new Float32Array(mw * rows); hR = new Float32Array(mw * rows); hG = new Float32Array(mw * rows); hB = new Float32Array(mw * rows); }
+  const d = img.data, o2 = midImg.data;
+  for (let y = 0; y < rows; y++) { const ro = y * cols, ho = y * mw;
+    for (let o = 0; o < mw; o++) { let a = 0, r = 0, g = 0, b = 0;
+      for (let k = 0; k < 4; k++) { const p = (ro + sxi[o * 4 + k]) * 4, al = d[p + 3] / 255 * sxw[o * 4 + k]; a += al; r += d[p] * al; g += d[p + 1] * al; b += d[p + 2] * al; }
+      hA[ho + o] = a; hR[ho + o] = r; hG[ho + o] = g; hB[ho + o] = b; } }
+  for (let o = 0; o < mh; o++) { const i0 = syi[o * 4] * mw, i1 = syi[o * 4 + 1] * mw, i2 = syi[o * 4 + 2] * mw, i3 = syi[o * 4 + 3] * mw, w0 = syw[o * 4], w1 = syw[o * 4 + 1], w2 = syw[o * 4 + 2], w3 = syw[o * 4 + 3];
+    for (let x = 0; x < mw; x++) { const q = (o * mw + x) * 4;
+      const a = hA[i0 + x] * w0 + hA[i1 + x] * w1 + hA[i2 + x] * w2 + hA[i3 + x] * w3;
+      if (a < .02) { o2[q + 3] = 0; continue; }
+      let k = Math.min(1, Math.max(0, (a - .2) * 4.5)); k = k * k * (3 - 2 * k);
+      o2[q] = (hR[i0 + x] * w0 + hR[i1 + x] * w1 + hR[i2 + x] * w2 + hR[i3 + x] * w3) / a;
+      o2[q + 1] = (hG[i0 + x] * w0 + hG[i1 + x] * w1 + hG[i2 + x] * w2 + hG[i3 + x] * w3) / a;
+      o2[q + 2] = (hB[i0 + x] * w0 + hB[i1 + x] * w1 + hB[i2 + x] * w2 + hB[i3 + x] * w3) / a;
+      o2[q + 3] = k * Math.min(1, .55 + a * .6) * 255; } }
+  midX.putImageData(midImg, 0, 0);
+}
 function render() {
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  if (C.liso) {                                     // sin puntos: el color de los LEDs escalado y suavizado
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    smoothMid();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(midC, 0, 0, W, H);
+    const gl = Math.min(1, C.glow / 100 + AU.pulse * .4);
+    if (gl > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = gl * .6; ctx.drawImage(small, -cw * .5, -ch * .5, W + cw, H + ch); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    return;
+  }
   ctx.drawImage(offGrid, 0, 0);
   lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H);
   for (let y = 0, prev = -1; y < H; y++) {           // bloques de color exactos, fila por fila
@@ -1127,6 +1166,16 @@ function swatches(id, map, key, onChange) {
   const inp = document.createElement('input'); inp.type = 'color'; inp.value = isHex(C[key]) ? C[key] : '#ff7a1a';
   inp.addEventListener('change', () => { C[key] = inp.value.toLowerCase(); save(); onChange(C[key]); buildPanel(); });
   pk.appendChild(inp); el.appendChild(pk);
+  // código hexadecimal, para un color exacto
+  const hx = document.createElement('input'); hx.type = 'text'; hx.placeholder = '#rrggbb'; hx.maxLength = 7; hx.spellcheck = false;
+  hx.value = isHex(C[key]) ? C[key] : ''; hx.setAttribute('autocapitalize', 'off'); hx.setAttribute('autocomplete', 'off');
+  hx.style.cssText = 'width:96px;height:38px;border-radius:999px;border:1px solid #333a42;background:#1b1f25;color:#dfe5ea;padding:0 12px;font:14px ui-monospace,monospace;margin-left:4px';
+  hx.addEventListener('change', () => {
+    let v = hx.value.trim().toLowerCase(); if (!v.startsWith('#')) v = '#' + v;
+    if (/^#[0-9a-f]{3}$/.test(v)) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+    if (/^#[0-9a-f]{6}$/.test(v)) { C[key] = v; save(); onChange(v); buildPanel(); } else { hx.style.borderColor = '#ff4d4d'; toast('Escribe 6 dígitos, por ejemplo #ff7a1a'); }
+  });
+  el.appendChild(hx);
 }
 function slider(key, fmt, onCommit) {
   const s = $('s-' + key), v = $('v-' + key);
@@ -1280,6 +1329,7 @@ function buildPanel() {
   swatches('o-color', SWATCH, 'color', () => drawStatic());
   swatches('o-color2', SWATCH, 'color2', () => {});
   chips('o-led', LEDS, 'led', () => drawStatic());
+  toggle('t-liso', 'liso', () => drawStatic());
   chips('o-shape', SHAPES, 'shape', () => initSim());
   chips('o-mode', MODES, 'mode', () => initSim());
   swatches('o-scolor', SCOL_SW, 'scolor', () => {});

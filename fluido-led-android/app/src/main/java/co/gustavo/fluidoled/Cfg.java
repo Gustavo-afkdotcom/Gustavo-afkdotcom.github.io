@@ -6,7 +6,7 @@ public final class Cfg {
     public String shape = "ninguna", mode = "flota", scolor = "blanco", ccolor = "blanco", hg = "off";
     public String holes = "ultimo";
     public String estetica = "fija";
-    public int noche = 1, gotas = 1;   // más tenue de noche; gota que cae con cada notificación   // fija, aleatoria (cambia al encender la pantalla) o favoritas   // dificultad: ultimo (difícil), minutos (media), todos (fácil)
+    public int noche = 1, gotas = 1, liso = 0;   // liso: sin puntos, el fluido se ve continuo   // más tenue de noche; gota que cae con cada notificación   // fija, aleatoria (cambia al encender la pantalla) o favoritas   // dificultad: ultimo (difícil), minutos (media), todos (fácil)
     public int mix = 0, off = 1, glow = 45, cols = 34, rows = 0, fill = 55, grav = 100;
     public int nshapes = 1, size = 30, clock = 0, c24 = 1, csize = 70, flow = 8, fast = 0, tsens = 100;
 
@@ -15,7 +15,7 @@ public final class Cfg {
         Cfg c = new Cfg();
         c.fluid = fluid; c.color = color; c.color2 = color2; c.led = led; c.shape = shape; c.mode = mode; c.scolor = scolor; c.ccolor = ccolor; c.hg = hg;
         c.holes = holes; c.estetica = estetica;
-        c.mix = mix; c.off = off; c.glow = glow; c.cols = cols; c.rows = rows; c.fill = fill; c.grav = grav;
+        c.mix = mix; c.off = off; c.glow = glow; c.cols = cols; c.rows = rows; c.fill = fill; c.grav = grav; c.liso = liso;
         c.nshapes = nshapes; c.size = size; c.clock = clock; c.c24 = c24; c.csize = csize; c.flow = flow; c.fast = fast; c.tsens = tsens;
         c.draw = draw; c.drawC = drawC; c.drawR = drawR;
         return c;

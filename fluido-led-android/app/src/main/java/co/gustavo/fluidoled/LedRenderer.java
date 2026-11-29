@@ -36,6 +36,7 @@ final class LedRenderer {
         recycle();
         this.W = w; this.H = h; this.cols = cols; this.rows = rows; this.led = led;
         small = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888);
+        if ("liso".equals(led)) { prepareSmooth(); dst.set(0, 0, w, h); int gx = Math.round(w / (float) cols * .5f), gy = Math.round(h / (float) rows * .5f); dstGlow.set(-gx, -gy, w + gx, h + gy); return; }
         offGrid = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         grille = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas co = new Canvas(offGrid), cg = new Canvas(grille);
@@ -105,8 +106,63 @@ final class LedRenderer {
         else c.drawRect(rf, p);
     }
 
+    // ---------- modo líquido: sin puntos, los LEDs se funden en una superficie continua ----------
+    static final int F = 5;                           // resolución intermedia: 5 x 5 por LED
+    private Bitmap mid; private int[] midPx; private float[] hA, hR, hG, hB; private int[] xi; private float[] xw, yw; private int[] yi;
+    private final Paint smoothP = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private void prepareSmooth() {
+        int mw = cols * F, mh = rows * F;
+        mid = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888); midPx = new int[mw * mh];
+        hA = new float[mw * rows]; hR = new float[mw * rows]; hG = new float[mw * rows]; hB = new float[mw * rows];
+        xi = new int[mw * 4]; xw = new float[mw * 4]; yi = new int[mh * 4]; yw = new float[mh * 4];
+        spline(mw, cols, xi, xw); spline(mh, rows, yi, yw);
+    }
+    /** Pesos de un B-spline cúbico (curva suave, sin sobrepasarse) para escalar n celdas a m muestras. */
+    private static void spline(int m, int n, int[] idx, float[] w) {
+        for (int o = 0; o < m; o++) {
+            float u = (o + .5f) / F - .5f; int i = (int) Math.floor(u); float t = u - i, t2 = t * t, t3 = t2 * t;
+            float[] ww = {(1 - t) * (1 - t) * (1 - t) / 6f, (3 * t3 - 6 * t2 + 4) / 6f, (-3 * t3 + 3 * t2 + 3 * t + 1) / 6f, t3 / 6f};
+            for (int k = 0; k < 4; k++) { idx[o * 4 + k] = Math.max(0, Math.min(n - 1, i - 1 + k)); w[o * 4 + k] = ww[k]; }
+        }
+    }
+    private void drawSmooth(Canvas c, int[] px, int glowPct) {
+        int mw = cols * F, mh = rows * F;
+        for (int y = 0; y < rows; y++) {                // horizontal, con el color premultiplicado por el brillo
+            int ro = y * cols, ho = y * mw;
+            for (int o = 0; o < mw; o++) {
+                float a = 0, r = 0, g = 0, b = 0;
+                for (int k = 0; k < 4; k++) {
+                    int p = px[ro + xi[o * 4 + k]]; float w = xw[o * 4 + k], al = (p >>> 24) / 255f * w;
+                    a += al; r += ((p >> 16) & 255) * al; g += ((p >> 8) & 255) * al; b += (p & 255) * al;
+                }
+                hA[ho + o] = a; hR[ho + o] = r; hG[ho + o] = g; hB[ho + o] = b;
+            }
+        }
+        for (int o = 0; o < mh; o++) {                   // vertical + umbral suave: los bordes quedan nítidos y redondeados
+            int i0 = yi[o * 4], i1 = yi[o * 4 + 1], i2 = yi[o * 4 + 2], i3 = yi[o * 4 + 3];
+            float w0 = yw[o * 4], w1 = yw[o * 4 + 1], w2 = yw[o * 4 + 2], w3 = yw[o * 4 + 3];
+            int mo = o * mw;
+            for (int x = 0; x < mw; x++) {
+                float a = hA[i0 * mw + x] * w0 + hA[i1 * mw + x] * w1 + hA[i2 * mw + x] * w2 + hA[i3 * mw + x] * w3;
+                if (a < .02f) { midPx[mo + x] = 0; continue; }
+                float r = hR[i0 * mw + x] * w0 + hR[i1 * mw + x] * w1 + hR[i2 * mw + x] * w2 + hR[i3 * mw + x] * w3;
+                float g = hG[i0 * mw + x] * w0 + hG[i1 * mw + x] * w1 + hG[i2 * mw + x] * w2 + hG[i3 * mw + x] * w3;
+                float b = hB[i0 * mw + x] * w0 + hB[i1 * mw + x] * w1 + hB[i2 * mw + x] * w2 + hB[i3 * mw + x] * w3;
+                float k = Math.min(1, Math.max(0, (a - .2f) * 4.5f)); k = k * k * (3 - 2 * k);   // borde del líquido
+                float lum = Math.min(1, .55f + a * .6f);
+                int A = (int) (k * lum * 255), R = (int) (r / a), G = (int) (g / a), B = (int) (b / a);
+                midPx[mo + x] = (A << 24) | (Math.min(255, R) << 16) | (Math.min(255, G) << 8) | Math.min(255, B);
+            }
+        }
+        mid.setPixels(midPx, 0, mw, 0, 0, mw, mh);
+        c.drawColor(Color.BLACK);
+        if (glowPct > 0) { small.setPixels(px, 0, cols, 0, 0, cols, rows); glow.setAlpha(Math.min(255, glowPct * 255 / 100)); c.drawBitmap(small, null, dstGlow, glow); }
+        c.drawBitmap(mid, null, dst, smoothP);
+    }
+
     void draw(Canvas c, int[] pixels, int glowPct) {
         if (small == null) return;
+        if (mid != null) { drawSmooth(c, pixels, glowPct); return; }
         small.setPixels(pixels, 0, cols, 0, 0, cols, rows);
         c.drawBitmap(offGrid, 0, 0, null);
         if (Build.VERSION.SDK_INT >= 29) {               // color de cada LED, en bloques exactos
@@ -129,6 +185,7 @@ final class LedRenderer {
         if (grille != null) grille.recycle();
         if (shine != null) shine.recycle();
         if (small != null) small.recycle();
-        offGrid = grille = shine = small = null;
+        if (mid != null) mid.recycle();
+        offGrid = grille = shine = small = mid = null;
     }
 }
