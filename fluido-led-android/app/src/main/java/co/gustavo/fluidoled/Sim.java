@@ -760,6 +760,21 @@ public final class Sim {
     // cada choque con los números resta 40 y cada segundo resta 10
     public float wpPts = -1; public boolean wpDone; float hitCool;
     void newRound() { wpPts = 1000; wpDone = false; }
+    boolean ballInFluid;
+    /** Salpicadura: el fluido alrededor del impacto sale hacia arriba (contra la gravedad) y hacia los lados; unas gotas saltan. */
+    void splash(float x, float y, float speed, float ivx, float ivy) {
+        float g = Math.max(.01f, hypot(gx, gy)), ux = -gx / g, uy = -gy / g, sg = F.g < 0 ? -1 : 1;
+        ux *= sg; uy *= sg;
+        float R = ledW() * (2.2f + Math.min(3, speed * .35f)), k = Math.min(1.6f, .25f + speed * .12f);
+        for (int i = 0; i < N; i++) {
+            float dx = px[i] - x, dy = py[i] - y, d = hypot(dx, dy);
+            if (d < R && d > .01f) {
+                float f = (1 - d / R) * k * 4, side = (dx * -uy + dy * ux);           // a los lados y hacia arriba
+                vx[i] += ux * f * (1.2f + rnd.nextFloat()) + (-uy) * Math.signum(side) * f * .6f + ivx * .15f;
+                vy[i] += uy * f * (1.2f + rnd.nextFloat()) + ux * Math.signum(side) * f * .6f + ivy * .15f;
+            }
+        }
+    }
     boolean wantDeliver;
     float ledW() { return Math.max(WW / cols, WH / rows); }
     float ballR() { return ledW() * .45f; }
@@ -802,6 +817,13 @@ public final class Sim {
             float ax = gx * 1.3f, ay = gy * 1.3f;
             boolean launching = ballSt == B_LAUNCH;
             if (launching && (bVX * ax + bVY * ay > 0 || bT > 3)) { ballSt = B_FREE; launching = false; }   // ya va cayendo
+            if (N > 0) {
+                float rr0 = ledW() * 1.6f; int n0 = 0;
+                for (int i = 0; i < N && n0 < 3; i++) { float ddx = px[i] - bX, ddy = py[i] - bY; if (ddx * ddx + ddy * ddy < rr0 * rr0) n0++; }
+                boolean inF = n0 >= 3;
+                if (inF && !ballInFluid && bT > .3f) splash(bX, bY, hypot(bVX, bVY), bVX, bVY);   // cae al fluido: salpica
+                ballInFluid = inF;
+            }
             if (!launching && N > 0) {                                // flota y la corriente la arrastra
                 float rr = ledW() * 1.6f, sx = 0, sy = 0; int n = 0;
                 for (int i = 0; i < N; i++) { float ddx = px[i] - bX, ddy = py[i] - bY; if (ddx * ddx + ddy * ddy < rr * rr) { sx += vx[i]; sy += vy[i]; n++; } }
@@ -884,7 +906,7 @@ public final class Sim {
                     if (eaten > 0) {
                         float allow = Math.min(1, (nowMs - fishBorn) / 1_800_000f);   // 30 minutos hasta su tamaño completo
                         fishGrow = Math.min(1, Math.min(allow, fishGrow + Math.max(1 / 30f, (allow - fishGrow) * .5f)));
-                        for (int i = 0; i < N; i++) { float ddx = px[i] - mouthX, ddy = py[i] - mouthY, d = hypot(ddx, ddy); if (d < rr * 2.5f && d > .01f) { vx[i] += ddx / d * .8f; vy[i] += ddy / d * .8f; } }
+                        splash(mouthX, mouthY, 3f, 0, 0);
                     }
                     nextMeal = nowMs + 40_000 + rnd.nextInt(40_000);
                     fishSt = F_SWIM; fT = 0;
@@ -952,6 +974,20 @@ public final class Sim {
         float c = (float) Math.cos(-fHead), sn = (float) Math.sin(-fHead), dx = x - fX, dy = y - fY;
         float ow = wag; wag = fWag; float d = sdfFish(dx * c - dy * sn, dx * sn + dy * c, fishS()); wag = ow;
         return d;
+    }
+    /** El pez como mascota: se guarda para que no se pierda al reiniciar el fondo o el cel. */
+    public synchronized String petState() {
+        if (!fishOn) return "";
+        return fishGrow + "|" + fishBorn + "|" + (fX / WW) + "|" + (fY / WH) + "|" + fHead + "|" + nextMeal;
+    }
+    public synchronized void restorePet(String st) {
+        if (st == null || st.isEmpty()) return;
+        try {
+            String[] a = st.split("\\|");
+            fishGrow = Float.parseFloat(a[0]); fishBorn = Long.parseLong(a[1]);
+            fX = Float.parseFloat(a[2]) * WW; fY = Float.parseFloat(a[3]) * WH; fHead = Float.parseFloat(a[4]); nextMeal = Long.parseLong(a[5]);
+            fishOn = true; fishSt = F_SWIM; fT = 0;
+        } catch (Exception ignored) {}
     }
     /** Pinta el pez y la bola en los LEDs (el pez nada por detrás de la hora). */
     void markLife(float lw, float lh) {
@@ -1530,11 +1566,6 @@ public final class Sim {
                 float d = hypot((x + .5f) * lw - rippleX, (y + .5f) * lh - rippleY);
                 if (Math.abs(d - rad) < th && overlay[id] == 0) overlay[id] = 6;
             }
-        }
-        if (!gameMode && wpPts >= 0) {                     // puntaje del tiro, pequeño arriba a la derecha (debajo de la barra de estado)
-            String t = String.valueOf(Math.round(wpPts));
-            int y0 = Math.max(1, Math.round(rows * .045f));
-            if (!wpDone || ((int) (tClock * 2) % 2 == 0) || tClock % 4 > 1.5f) miniText(t, cols - 2 - t.length() * 4 + 1, y0, (byte) 1);
         }
         if (gameOn()) {                                   // puntaje de este minuto (izquierda) y récord (derecha)
             String sc = String.valueOf(score), bs = String.valueOf(best);
