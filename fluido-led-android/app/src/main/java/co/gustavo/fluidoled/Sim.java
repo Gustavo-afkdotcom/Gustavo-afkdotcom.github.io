@@ -482,8 +482,9 @@ public final class Sim {
         for (Body b : bodies) {
             if (isCreature(b) && !b.drag) { creatureStep(b, dt); continue; }
             if (b.drag) {
-                float dx = (b.tx - b.x) * .35f, dy = (b.ty - b.y) * .35f, m = hypot(dx, dy);
-                if (m > 3) { dx *= 3 / m; dy *= 3 / m; }
+                float dx = (b.tx - b.x) * .5f, dy = (b.ty - b.y) * .5f, m = hypot(dx, dy);
+                float cap = b == creatureBody() ? 8 : 3;   // la figura sigue al dedo de cerca
+                if (m > cap) { dx *= cap / m; dy *= cap / m; }
                 b.x += dx; b.y += dy; b.vx = dx / dt; b.vy = dy / dt;
             } else if (dyn) {
                 b.vx = (b.vx + gx * dt) * .997f; b.vy = (b.vy + gy * dt) * .997f;
@@ -618,28 +619,21 @@ public final class Sim {
      * 3) agarrar la figura, jalar y soltar: sale disparada (más estiras, más fuerza) y rebota.
      */
     int sBurst; long sStart, sLast = -10_000;
+    /** Toques en la pantalla: con la figura convertida en píxel, 3 toques seguidos la vuelven anillo. */
     public synchronized boolean screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
         if (b == null) return false;
-        float x = toWX(sx), y = toWY(sy);
-        if (creature == BALA && hypot(x - b.x, y - b.y) < 24) {            // doble toque sobre la bola: se queda quieta
-            if (tMs - lastBallTap < 450) { creature = PAUSA; b.vx = b.vy = 0; armed = true; armedT = 8; flash = 1; lastBallTap = -10_000; return true; }
-            lastBallTap = tMs; return true;
-        }
-        if (hits(b, x, y) && creature != BALA && creature != PEZ && creature != PAUSA) { armed = true; armedT = 5; flash = 1; webFromBall = false; return true; }
-        if (armed && creature != BALA) {
-            armed = false; flash = 1;
-            webFromBall = creature == PAUSA;                   // desde la bola congelada en el aire: sigue siendo bola
-            pivX = x; pivY = y; pLen = Math.max(webFromBall ? 4 : BS * 1.2f, hypot(b.x - x, b.y - y));
-            ropeT = 0; creature = TELA; morph = 0;
-            return true;
-        }
-        if (fingers == 1 && creature != BALA) {                 // 3 toques seguidos fuera de la figura: péndulo
-            if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
-            sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
-            if (sBurst == 3) { startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - sStart) / 2000f))); sBurst = 0; return true; }
-        }
-        return false;
+        boolean ball = creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO;
+        if (!ball) return false;                                  // con el anillo quieto los toques no hacen nada (dos dedos: otra combinación)
+        if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
+        sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
+        if (sBurst >= 3) { toRing(b); sBurst = 0; }
+        return true;
+    }
+    /** El píxel vuelve a ser anillo donde esté. */
+    void toRing(Body b) {
+        creature = VUELTA; b.vx = b.vy = 0; armed = false; rehang = false; flash = 1;
+        if (shrink <= 0) shrink = 1;
     }
     void startFish(Body b) {
         if (creature == PEZ) return;
@@ -653,9 +647,8 @@ public final class Sim {
         burst++; lastTapMs = tMs; tapShow = 1.6f;
         Body b = creatureBody();
         if (b == null) return;
-        if (burst == 3) {
-            startPendulum(b, Math.max(.5f, Math.min(1.6f, (tMs - burstStart) / 2000f)));   // el vaivén sigue tu ritmo
-        } else if (burst >= 4 && allowFish) startFish(b);
+        if (burst == 3 && (creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO)) toRing(b);   // 3 toques: vuelve a ser anillo
+        else if (burst >= 4 && allowFish) startFish(b);
     }
     void startPendulum(Body b, float halfT) {
         pHalf = Math.max(.5f, Math.min(1.6f, halfT));
@@ -749,7 +742,7 @@ public final class Sim {
         if (creature == VUELTA) {
             shrink = Math.max(0, shrink - sec / .9f);
             b.vx = b.vy = 0; b.a *= .9f;
-            if (shrink == 0) { creature = IDLE; if (rehang) { rehang = false; armed = true; armedT = 8; } }   // listo para otro tiro: ya activado
+            if (shrink == 0) { creature = IDLE; rehang = false; }   // anillo listo para deslizar otra vez
             return;
         }
         if (creature == PENDULO) {
@@ -856,8 +849,14 @@ public final class Sim {
     }
     float toWX(float x) { return x / W * WW; }
     float toWY(float y) { return y / Hs * WH; }
+    final float[] fhX = new float[8], fhY = new float[8]; final long[] fhT = new long[8]; int fhN;
+    void fingerPush(float x, float y) {
+        if (fhN == 8) { System.arraycopy(fhX, 1, fhX, 0, 7); System.arraycopy(fhY, 1, fhY, 0, 7); System.arraycopy(fhT, 1, fhT, 0, 7); fhN--; }
+        fhX[fhN] = x; fhY[fhN] = y; fhT[fhN] = System.nanoTime(); fhN++;
+    }
     public synchronized void touchDown(float sx, float sy) {
         float x = toWX(sx), y = toWY(sy);
+        fhN = 0; fingerPush(x, y);
         dragBody = null;
         for (Body b : bodies) { if (hits(b, x, y)) { dragBody = b; break; } }
         if (dragBody != null) { dragBody.drag = true; dragBody.tx = x; dragBody.ty = y; touching = false; }
@@ -865,6 +864,7 @@ public final class Sim {
     }
     public synchronized void touchMove(float sx, float sy) {
         float x = toWX(sx), y = toWY(sy);
+        fingerPush(x, y);
         if (dragBody != null) { dragBody.tx = x; dragBody.ty = y; return; }
         if (!touching) return;
         stir(x, y, (x - tx0) * .6f, (y - ty0) * .6f); tx0 = x; ty0 = y;
@@ -876,8 +876,24 @@ public final class Sim {
     public float heartT = 0;                                  // animación al guardar una favorita
     public synchronized void touchUp() {
         touching = false;
-        if (dragBody != null && dragBody == creatureBody() && creature == PENDULO) { dragBody.drag = false; launch(dragBody); dragBody = null; return; }
-        if (dragBody != null && dragBody == creatureBody() && creature == TELA) { dragBody.drag = false; launchWeb(dragBody); dragBody = null; return; }
+        Body cb = creatureBody();
+        if (dragBody != null && dragBody == cb && (creature == IDLE || creature == VUELTA || creature == BALA || creature == PAUSA)) {
+            // velocidad del dedo en los últimos ~100 ms -> velocidad del lanzamiento
+            long now = System.nanoTime(); int i0 = fhN - 1;
+            while (i0 > 0 && now - fhT[i0 - 1] < 100_000_000L) i0--;
+            float vx = 0, vy = 0;
+            if (fhN >= 2 && i0 < fhN - 1) {
+                float dtMs = Math.max(8, (fhT[fhN - 1] - fhT[i0]) / 1e6f);
+                vx = (fhX[fhN - 1] - fhX[i0]) / dtMs * 16.67f * .9f; vy = (fhY[fhN - 1] - fhY[i0]) / dtMs * 16.67f * .9f;
+            }
+            float sp = hypot(vx, vy); if (sp > 16) { vx *= 16 / sp; vy *= 16 / sp; sp = 16; }
+            dragBody.drag = false;
+            if (sp > 1.2f || creature == BALA || creature == PAUSA) {   // deslizado: se vuelve el píxel y sale con esa velocidad
+                dragBody.vx = vx; dragBody.vy = vy; dragBody.w = (rnd.nextFloat() - .5f) * .2f;
+                creature = BALA; restT = 0; armed = false;
+            } else { dragBody.vx = dragBody.vy = 0; }                    // solo lo moviste despacio: sigue siendo anillo
+            dragBody = null; return;
+        }
         if (dragBody != null) { dragBody.drag = false; if (!isDynamic() && !isCreature(dragBody)) dragBody.vx = dragBody.vy = 0; dragBody = null; }   // el píxel atrapado sale lanzado
     }
     void stir(float x, float y, float dx, float dy) {
