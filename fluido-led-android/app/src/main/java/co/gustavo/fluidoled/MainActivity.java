@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
             try { Store.apply(c, new org.json.JSONObject(json)); } catch (Exception ignored) {}
             return Store.addFavorite(MainActivity.this, c);
         }
+        @JavascriptInterface public String getAquarium() { return Store.prefs(MainActivity.this).getString("acuario", ""); }
         @JavascriptInterface public String getBan() { return Store.prefs(MainActivity.this).getString(Store.KEY_BAN, "{}"); }
         @JavascriptInterface public void setBan(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_BAN, json == null ? "{}" : json).apply(); }
         @JavascriptInterface public String current() {

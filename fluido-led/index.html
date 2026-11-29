@@ -77,9 +77,8 @@
     <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor.<br>
     <b>En el inicio</b> (toques rápidos; cuenta el máximo de dedos de la serie):<br>
     · <b>3 toques con 1 dedo</b> = la bola sale disparada del puerto de carga y sube hasta la altura de tu dedo (con el cel inclinado sale con más o menos fuerza). Después flota en el fluido y rueda con la inclinación.<br>
-    · Lleva la bola hasta la <b>cámara</b> inclinando el cel: entra, y de la cámara sale un <b>pez</b> de 5 LEDs. De vez en cuando come fluido y crece; en unos 30 minutos llega a su tamaño completo.<br>
-    · Con el pez afuera, 3 toques con 1 dedo = el pez saca la bola de la cámara (o va por ella) y, si la gravedad no la lleva, te la deja donde tocaste.<br>
-    · <b>3 toques con 2 dedos</b> = el pez vuelve a la cámara.<br>
+    · Lleva la bola hasta la <b>cámara</b> inclinando el cel. La primera vez salen <b>dos crías</b>; después, cada bola que entra deja caer una <b>ración</b> de comida y un pez va por la bola y te la trae.<br>
+    · <b>3 toques con 2 dedos</b> = los peces se esconden en la cámara; otra vez = vuelven a salir.<br>
     · <b>2 toques con 2 dedos</b> = la siguiente de la carpeta en la que estás (otra aleatoria, o la siguiente favorita).<br>
     · <b>4 toques con 2 dedos</b> = al azar; otra vez = tu predeterminada.<br>
     · <b>5 toques con 1 dedo</b> = no me gusta: no vuelve a salir.<br>
@@ -176,6 +175,9 @@
 
   <h2>Fondo de pantalla</h2>
   <div class="note">En el fondo no se juega (deslizar es del lanzador): Los números no tienen huecos: el hoyo es la cámara. Atrás del cel: <b>3 toques</b> = bola, <b>4 toques</b> = el pez vuelve a la cámara. El pez y la bola siguen aunque cambie la combinación. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
+  <h3>Tu acuario</h3>
+  <div class="note">Los peces viven semanas: bien alimentados (una ración al día) llegan a adultos en unas 2 semanas; sin ración se ven pálidos y crecen más lento, pero no mueren. Dos adultos bien alimentados por unos días dejan huevos que nacen en 2–3 días, y cada cría hereda una mezcla del color de sus padres. Máximo 6. A los 2 meses un pez vuelve a la cámara y no regresa. Mordisquean el fluido: se recupera solo, y mucho más rápido cargando el cel.</div>
+  <div id="aq-list" style="margin:8px 0 4px"></div>
   <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button></div>
   <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
@@ -1117,7 +1119,33 @@ if (WP) setInterval(() => { if (!document.hidden) syncFromStore(); }, 2000);
 // ================= Panel =================
 const $ = id => document.getElementById(id);
 const panel = $('panel'), gear = $('gear');
+function buildAquarium() {
+  const el = $('aq-list'); if (!el) return;
+  if (!window.FluidoApp || !window.FluidoApp.getAquarium) { el.innerHTML = '<div class="note">Disponible en la app.</div>'; return; }
+  const lines = (window.FluidoApp.getAquarium() || '').split('\n').filter(Boolean);
+  if (!lines.length) { el.innerHTML = '<div class="note">Todavía no hay peces: en el inicio, 3 toques con un dedo y lleva la bola hasta la cámara.</div>'; return; }
+  el.innerHTML = '';
+  for (const ln of lines) {
+    const a = ln.split('|'), row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #222831;font-size:14px;color:#dfe5ea';
+    const dot = document.createElement('span');
+    if (a[0] === 'F') {
+      dot.style.cssText = 'width:14px;height:14px;border-radius:50%;flex:none;background:hsl(' + a[5] + ',' + (a[6] === '1' ? 35 : 90) + '%,' + (a[6] === '1' ? 45 : 55) + '%)';
+      row.appendChild(dot);
+      const t = document.createElement('div');
+      t.innerHTML = '<b>' + a[1] + '</b> · gen. ' + a[2] + ' · ' + a[3] + (a[3] === '1' ? ' día' : ' días') + ' · tamaño ' + a[4] + ' %' + (a[6] === '1' ? ' · <span style="color:#ffb36b">con hambre</span>' : '') +
+        '<br><span style="color:#8b95a1">' + a[7] + ' · le quedan ~' + a[8] + ' días</span>';
+      row.appendChild(t);
+    } else {
+      dot.style.cssText = 'width:10px;height:10px;border-radius:50%;flex:none;margin:0 2px;background:hsl(' + a[3] + ',50%,70%)';
+      row.appendChild(dot);
+      const t = document.createElement('div'); t.textContent = 'Huevo (gen. ' + a[1] + ') · nace en ~' + a[2] + ' h'; row.appendChild(t);
+    }
+    el.appendChild(row);
+  }
+}
 function showDiag() {
+  buildAquarium();
   if (!window.FluidoApp || !window.FluidoApp.getDiag) return;
   $('diag-box').style.display = '';
   let d = null; try { d = JSON.parse(window.FluidoApp.getDiag() || 'null'); } catch (e) {}

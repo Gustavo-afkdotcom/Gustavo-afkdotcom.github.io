@@ -142,9 +142,11 @@ public final class Sim {
         float fHead = heading, fMorph = morph, fShrink = shrink, fWag = wag;
         drawFit();
         initSim();
+        aq.fluidTarget = N;
         if (oWW > 0 && (oWW != WW || oWH != WH)) {              // el pez y la bola siguen donde estaban
             float kx = WW / oWW, ky = WH / oWH;
-            bX *= kx; bY *= ky; fX *= kx; fY *= ky; hX *= kx; hY *= ky;
+            bX *= kx; bY *= ky; hX *= kx; hY *= ky;
+            for (Aquarium.Fish fh : aq.fish) { fh.x *= kx; fh.y *= ky; } for (Aquarium.Egg e : aq.eggs) { e.x *= kx; e.y *= ky; } for (Aquarium.Pellet pl : aq.pellets) { pl.x *= kx; pl.y *= ky; }
         }
         Body nb = fb != null && (allowFish || fCre == BALA) ? creatureBody() : null;
         if (nb != null) {
@@ -372,7 +374,7 @@ public final class Sim {
         float s = 0; int n = 0;
         for (int i = 0; i < N; i += 6) { s += Math.abs(vx[i]) + Math.abs(vy[i]); n++; }
         float a = n > 0 ? s / n : 0;
-        if (ballSt != B_NONE || fishOn || fishDue > 0 || wpScreen > 0 || wpBack > 0 || creature != IDLE || clockAnim || touching || dropping || rippleT > 0 || heartT > 0 || goalT > 0) a += 10;
+        if (ballSt != B_NONE || aq.active() || wpScreen > 0 || wpBack > 0 || creature != IDLE || clockAnim || touching || dropping || rippleT > 0 || heartT > 0 || goalT > 0) a += 10;
         if (!"off".equals(C.hg) && (C.flow > 0 || charging) ) a += 10;
         if (hypot(gx - sgx * C.grav / 100f, gy - sgy * C.grav / 100f) > .01f) a += 10;   // el cel se está inclinando
         return a;
@@ -753,8 +755,7 @@ public final class Sim {
     static final int B_NONE = 0, B_LAUNCH = 1, B_FREE = 2, B_HOLE = 3, B_CARRY = 4;
     static final int F_OUT = 0, F_SWIM = 1, F_EAT = 2, F_FETCH = 3, F_CARRY = 4, F_HOME = 5;
     public int ballSt = B_NONE; float bX, bY, bVX, bVY, bT;            // la bola
-    public boolean fishOn; int fishSt; float fX, fY, fHead, fWag, fT, fishDue;   // el pez
-    public float fishGrow; long fishBorn, nextMeal; float eatX, eatY;
+    public final Aquarium aq = new Aquarium(this);                     // los peces
     float hX = -1, hY = -1;                                          // la huella: donde pediste la bola
     // puntaje de cada tiro (desde que sale la bola hasta que entra por la cámara): empieza en 1000,
     // cada choque con los números resta 40 y cada segundo resta 10
@@ -778,15 +779,13 @@ public final class Sim {
     boolean wantDeliver;
     float ledW() { return Math.max(WW / cols, WH / rows); }
     float ballR() { return ledW() * .45f; }
-    float fishSMax() { return Math.min(C.size / 100f * WW * .5f, WW * .11f); }
-    float fishS() { float mn = 5 * WW / cols / 2.67f; return mn + (Math.max(mn, fishSMax()) - mn) * fishGrow; }
 
     /** Tres toques con un dedo: pides la bola en ese lugar. */
     public synchronized void spawnBall(float sx, float sy) {
         hX = Math.max(2, Math.min(WW - 2, toWX(sx))); hY = Math.max(2, Math.min(WH - 2, toWY(sy)));
-        if (fishOn && (ballSt == B_HOLE || ballSt == B_FREE)) { fishSt = F_FETCH; wantDeliver = true; fT = 0; return; }   // el pez te la trae
+        if (aq.any() && !aq.hidden && (ballSt == B_HOLE || ballSt == B_FREE)) { aq.fetchBall(true); return; }   // un pez te la trae
         if (ballSt == B_HOLE) return;                                // está en la cámara y aún no hay pez: ya va a salir
-        if (ballSt == B_CARRY) { wantDeliver = true; return; }
+        if (ballSt == B_CARRY) { aq.wantDeliver = true; return; }
         if (ballSt == B_FREE) { launch(bX, bY); return; }            // la bola ya está afuera: un golpe hacia la huella
         bX = WW / 2; bY = WH - ballR() - .5f;                        // sale del puerto de carga
         launch(bX, bY); newRound();
@@ -805,7 +804,7 @@ public final class Sim {
     }
     /** Tres toques con dos dedos: el pez vuelve a meterse por la cámara (y se lleva lo que tenga en la boca). */
     public synchronized void cameraGesture() {
-        if (fishOn) { fishSt = F_HOME; fT = 0; }
+        aq.toggleHidden();
     }
 
     void lifeStep() {
@@ -853,154 +852,33 @@ public final class Sim {
                         if (-vn > .5f && hitCool <= 0 && !wpDone && wpPts > 0) { wpPts = Math.max(0, wpPts - 40); hitCool = .15f; }   // chocó con los números
                     }
                 }
-                if (fishOn && fishSt != F_OUT) {                                     // la bola rebota en el pez
-                    float d = fishSdf(bX, bY);
+                for (Aquarium.Fish fh : aq.fish) {                                   // la bola rebota en los peces
+                    if (!aq.solid(fh)) continue;
+                    float d = aq.sdf(fh, bX, bY);
                     if (d < r) {
-                        float e = .8f, nx = fishSdf(bX + e, bY) - fishSdf(bX - e, bY), ny = fishSdf(bX, bY + e) - fishSdf(bX, bY - e);
-                        float l = hypot(nx, ny); if (l < 1e-4f) { nx = bX - fX; ny = bY - fY; l = Math.max(1e-4f, hypot(nx, ny)); }
+                        float e = .8f, nx = aq.sdf(fh, bX + e, bY) - aq.sdf(fh, bX - e, bY), ny = aq.sdf(fh, bX, bY + e) - aq.sdf(fh, bX, bY - e);
+                        float l = hypot(nx, ny); if (l < 1e-4f) { nx = bX - fh.x; ny = bY - fh.y; l = Math.max(1e-4f, hypot(nx, ny)); }
                         nx /= l; ny /= l; bX += nx * (r - d); bY += ny * (r - d);
-                        float fvx = (float) Math.cos(fHead) * fishV, fvy = (float) Math.sin(fHead) * fishV;   // el pez también empuja
+                        float fvx = (float) Math.cos(fh.head) * fh.v, fvy = (float) Math.sin(fh.head) * fh.v;
                         float vn = (bVX - fvx) * nx + (bVY - fvy) * ny;
                         if (vn < 0) { bVX -= 1.6f * vn * nx; bVY -= 1.6f * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45))); }
                     }
                 }
                 if (hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {           // entró por la cámara
                     ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true; hapticGoal = true;
-                    if (!fishOn && fishDue <= 0) fishDue = .9f;                     // ...y adentro hay un pez
-                    else if (fishOn && fishSt == F_SWIM) { fishSt = F_FETCH; wantDeliver = hX >= 0; fT = 0; }
+                    aq.ballInCamera();                                               // la primera vez salen dos crías; después, una ración
                     break;
                 }
             }
         }
-        // ---- nace el pez en la cámara ----
-        if (fishDue > 0) {
-            fishDue -= sec;
-            if (fishDue <= 0) {
-                fishDue = 0; fishOn = true; fishSt = F_OUT; fT = 0; fishGrow = 0; fX = camX(); fY = camY();
-                fHead = (float) (Math.PI / 2 + (rnd.nextFloat() - .5f) * .5f); fishBorn = System.currentTimeMillis();
-                nextMeal = fishBorn + 25_000;
-            }
-        }
-        if (!fishOn) return;
-        fT += sec; fWag += dt * .3f;
-        float s = fishS(), mouthX = fX + (float) Math.cos(fHead) * s, mouthY = fY + (float) Math.sin(fHead) * s;
-        float scale = WW / 300f, spd = (.55f + .45f * fishGrow) * scale;
-        float tx = Float.NaN, ty = 0;
-        long nowMs = System.currentTimeMillis();
-        switch (fishSt) {
-            case F_OUT:                                               // sale de la cámara nadando hacia abajo
-                if (fT > 1.4f) { fishSt = ballSt == B_HOLE ? F_FETCH : F_SWIM; wantDeliver = hX >= 0; fT = 0; }
-                break;
-            case F_SWIM:
-                if (nowMs > nextMeal && N > 0) {                      // tiene hambre: busca la orilla del fluido
-                    float best = 1e9f, sg = F.g < 0 ? -1 : 1;
-                    for (int k = 0; k < 60; k++) { int i = rnd.nextInt(N); float h2 = (px[i] * gx + py[i] * gy) * sg; if (h2 < best) { best = h2; eatX = px[i]; eatY = py[i]; } }
-                    fishSt = F_EAT; fT = 0;
-                }
-                break;
-            case F_EAT:
-                tx = eatX; ty = eatY;
-                if (hypot(mouthX - eatX, mouthY - eatY) < s * .7f || fT > 12) {
-                    int eaten = 0; float rr = Math.max(s * .55f, ledW() * 1.2f);
-                    for (int i = N - 1; i >= 0 && eaten < 5; i--) { float ddx = px[i] - mouthX, ddy = py[i] - mouthY; if (ddx * ddx + ddy * ddy < rr * rr) { removeAt(i); eaten++; } }
-                    if (eaten > 0) {
-                        float allow = Math.min(1, (nowMs - fishBorn) / 1_800_000f);   // 30 minutos hasta su tamaño completo
-                        fishGrow = Math.min(1, Math.min(allow, fishGrow + Math.max(1 / 30f, (allow - fishGrow) * .5f)));
-                        splash(mouthX, mouthY, 3f, 0, 0);
-                    }
-                    nextMeal = nowMs + 40_000 + rnd.nextInt(40_000);
-                    fishSt = F_SWIM; fT = 0;
-                }
-                break;
-            case F_FETCH:                                             // va por la bola (a la cámara o donde esté)
-                if (ballSt == B_HOLE) { tx = camX(); ty = camY() + s * .3f; }
-                else if (ballSt == B_FREE || ballSt == B_LAUNCH) { tx = bX; ty = bY; }
-                else { fishSt = F_SWIM; break; }
-                if (hypot(mouthX - (ballSt == B_HOLE ? camX() : bX), mouthY - (ballSt == B_HOLE ? camY() : bY)) < Math.max(s * .5f, ledW() * 1.5f)) {
-                    boolean fromHole = ballSt == B_HOLE;
-                    ballSt = B_CARRY; fT = 0;
-                    // si la gravedad la lleva hacia la huella, la suelta afuera de la cámara; si no, se la lleva
-                    float gl = hypot(gx, gy), dx = hX - camX(), dy = hY - camY(), dl = hypot(dx, dy);
-                    boolean gravityBrings = fromHole && gl > .05f && dl > 1 && (gx * dx + gy * dy) / (gl * dl) > .8f;
-                    if (gravityBrings || !wantDeliver || hX < 0) { newRound(); ballSt = B_FREE; bX = mouthX; bY = mouthY; bVX = (float) Math.cos(fHead) * .5f; bVY = (float) Math.sin(fHead) * .5f; fishSt = F_SWIM; }
-                    else fishSt = F_CARRY;
-                }
-                break;
-            case F_CARRY:                                             // la lleva en la boca hasta la huella
-                tx = hX; ty = hY;
-                bX = mouthX; bY = mouthY;
-                if (hypot(mouthX - hX, mouthY - hY) < ledW() * 1.5f || fT > 20) { ballSt = B_FREE; bVX = bVY = 0; wantDeliver = false; fishSt = F_SWIM; fT = 0; newRound(); }
-                break;
-            case F_HOME:                                              // vuelve a la cámara
-                tx = camX(); ty = camY();
-                if (ballSt == B_CARRY) { bX = mouthX; bY = mouthY; }
-                if (hypot(fX - camX(), fY - camY()) < Math.max(s * .4f, ledW())) {
-                    fishOn = false; if (ballSt == B_CARRY) ballSt = B_HOLE; flash = .5f;
-                    return;
-                }
-                break;
-        }
-        // ---- nado ----
-        float desired;
-        if (fishSt == F_OUT) desired = fHead;
-        else if (!Float.isNaN(tx)) desired = (float) Math.atan2(ty - fY, tx - fX);
-        else desired = fHead + spd / (WW * .2f) * dt + (float) Math.sin(fT * .7f) * .01f;
-        if (fishSt != F_OUT && fishSt != F_HOME && Float.isNaN(tx)) {
-            float m = s * 1.6f, lx = fX + (float) Math.cos(fHead) * s * 3, ly = fY + (float) Math.sin(fHead) * s * 3;
-            if (lx < m || lx > WW - m || ly < m || ly > WH - m) desired = (float) Math.atan2(WH / 2 - fY, WW / 2 - fX);
-        }
-        if (fishSt != F_OUT && hasStatic()) {                          // esquiva la hora
-            float ax = fX + (float) Math.cos(fHead) * s * 2.2f, ay = fY + (float) Math.sin(fHead) * s * 2.2f;
-            if (sdfStatic(ax, ay) < s * .8f) {
-                float l = sdfStatic(fX + (float) Math.cos(fHead - .8f) * s * 2.2f, fY + (float) Math.sin(fHead - .8f) * s * 2.2f);
-                float rr = sdfStatic(fX + (float) Math.cos(fHead + .8f) * s * 2.2f, fY + (float) Math.sin(fHead + .8f) * s * 2.2f);
-                if (Float.isNaN(tx) || hypot(tx - fX, ty - fY) > s * 2) desired = fHead + (l > rr ? -1.1f : 1.1f);
-            }
-        }
-        float diff = desired - fHead;
-        while (diff > Math.PI) diff -= 2 * Math.PI;
-        while (diff < -Math.PI) diff += 2 * Math.PI;
-        fHead += Math.max(-.07f, Math.min(.07f, diff));
-        float v = fishSt == F_OUT ? spd * .7f : (Float.isNaN(tx) ? spd : spd * 1.5f);
-        fX += (float) Math.cos(fHead) * v * dt; fY += (float) Math.sin(fHead) * v * dt; fishV = v;
-        if (fishSt != F_OUT && fishSt != F_HOME) { fX = Math.max(1, Math.min(WW - 1, fX)); fY = Math.max(1, Math.min(WH - 1, fY)); }
-        // el pez aparta el fluido al nadar
-        float pr = s * 1.1f;
-        for (int i = 0; i < N; i++) { float ddx = px[i] - fX, ddy = py[i] - fY; float d2 = ddx * ddx + ddy * ddy; if (d2 < pr * pr && d2 > 1e-4f) { float d = (float) Math.sqrt(d2), f = (1 - d / pr) * .35f; vx[i] += ddx / d * f; vy[i] += ddy / d * f; } }
+        aq.step();
     }
-    float fishV;
-    /** Distancia al borde del pez (negativa adentro). */
-    float fishSdf(float x, float y) {
-        float c = (float) Math.cos(-fHead), sn = (float) Math.sin(-fHead), dx = x - fX, dy = y - fY;
-        float ow = wag; wag = fWag; float d = sdfFish(dx * c - dy * sn, dx * sn + dy * c, fishS()); wag = ow;
-        return d;
-    }
-    /** El pez como mascota: se guarda para que no se pierda al reiniciar el fondo o el cel. */
-    public synchronized String petState() {
-        if (!fishOn) return "";
-        return fishGrow + "|" + fishBorn + "|" + (fX / WW) + "|" + (fY / WH) + "|" + fHead + "|" + nextMeal;
-    }
-    public synchronized void restorePet(String st) {
-        if (st == null || st.isEmpty()) return;
-        try {
-            String[] a = st.split("\\|");
-            fishGrow = Float.parseFloat(a[0]); fishBorn = Long.parseLong(a[1]);
-            fX = Float.parseFloat(a[2]) * WW; fY = Float.parseFloat(a[3]) * WH; fHead = Float.parseFloat(a[4]); nextMeal = Long.parseLong(a[5]);
-            fishOn = true; fishSt = F_SWIM; fT = 0;
-        } catch (Exception ignored) {}
-    }
+    /** El acuario se guarda para que no se pierda al reiniciar el fondo o el cel. */
+    public synchronized String petState() { return aq.save(); }
+    public synchronized void restorePet(String st) { aq.load(st); }
     /** Pinta el pez y la bola en los LEDs (el pez nada por detrás de la hora). */
     void markLife(float lw, float lh) {
-        if (fishOn) {
-            float s = fishS(), R = s * 2.1f, c = (float) Math.cos(-fHead), sn = (float) Math.sin(-fHead);
-            int x0 = Math.max(0, (int) ((fX - R) / lw)), x1 = Math.min(cols - 1, (int) ((fX + R) / lw)), y0 = Math.max(0, (int) ((fY - R) / lh)), y1 = Math.min(rows - 1, (int) ((fY + R) / lh));
-            float oldWag = wag; wag = fWag;
-            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-                float dx = (x + .5f) * lw - fX, dy = (y + .5f) * lh - fY, lx = dx * c - dy * sn, ly = dx * sn + dy * c;
-                if (sdfFish(lx, ly, s) < Math.min(lw, lh) * .2f) { int id = y * cols + x; if (overlay[id] == 0 && !(ckOn && sdfClock((x + .5f) * lw, (y + .5f) * lh) < 0)) overlay[id] = 8; }
-            }
-            wag = oldWag;
-        }
+        aq.mark(overlay, lw, lh);
         if (ballSt == B_LAUNCH || ballSt == B_FREE || ballSt == B_CARRY) {
             int lx = (int) (bX / lw), ly = (int) (bY / lh);
             if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 9;
@@ -1624,7 +1502,9 @@ public final class Sim {
             }
             if (overlay[id] == 1) { r = HC[0]; g = HC[1]; bl = HC[2]; b = 1; }
             else if (overlay[id] == 2) { r = 210; g = 210; bl = 210; b = .55f; }
-            else if (overlay[id] == 8) { r = SC[0]; g = SC[1]; bl = SC[2]; b = 1; }          // pez
+            else if (overlay[id] >= 20 && overlay[id] < 28) { int[] fc = aq.rgb[overlay[id] - 20]; r = fc[0]; g = fc[1]; bl = fc[2]; b = 1; }   // peces
+            else if (overlay[id] == 30) { int[] ec = aq.eggColor(); r = ec[0]; g = ec[1]; bl = ec[2]; b = Math.max(b, .55f + .3f * (float) Math.sin(tClock * 2)); }   // huevos
+            else if (overlay[id] == 31) { r = 255; g = 190; bl = 120; b = Math.max(b, .9f); }   // ración
             else if (overlay[id] == 9) { r = SC[0]; g = SC[1]; bl = SC[2]; b = 1; }          // bola
             else if (overlay[id] == 5) { r = dropColor[0]; g = dropColor[1]; bl = dropColor[2]; b = 1; }
             else if (overlay[id] == 6) { r = dropColor[0]; g = dropColor[1]; bl = dropColor[2]; b = Math.max(b, rippleT * .8f); }

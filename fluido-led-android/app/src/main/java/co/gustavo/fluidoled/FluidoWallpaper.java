@@ -52,7 +52,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 35); o.put("vib", nVib + (vibErr.isEmpty() ? "" : " (" + vibErr + ")")); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.fishOn ? "sí (" + Math.round(sim.fishGrow * 100) + " % de su tamaño)" : "no"); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 36); o.put("vib", nVib + (vibErr.isEmpty() ? "" : " (" + vibErr + ")")); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.aq.fish.size() + " peces, " + sim.aq.eggs.size() + " huevos"); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -93,7 +93,7 @@ public class FluidoWallpaper extends WallpaperService {
             } catch (Exception e) { vibErr = e.getClass().getSimpleName(); }
         }
         private boolean petLoaded; private long lastPetSave;
-        private void savePet() { Store.prefs(FluidoWallpaper.this).edit().putString("pet", sim.petState()).apply(); }
+        private void savePet() { Store.prefs(FluidoWallpaper.this).edit().putString("pet", sim.petState()).putString("acuario", sim.aq.info()).apply(); }
         private void toast(String t) {
             new Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(getApplicationContext(), t, android.widget.Toast.LENGTH_SHORT).show());
         }
@@ -284,7 +284,7 @@ public class FluidoWallpaper extends WallpaperService {
             idleSince = 0;
             // 3 dedos los cancela HyperOS (capturas de pantalla), así que cada gesto tiene su versión con 2 dedos
             boolean ball = f == 1 && n == 3, cam = f == 2 && n == 3, azar = (f == 2 && n >= 4) || (f >= 3 && n >= 3), next = n == 2 && f >= 2, dislike = (f >= 3 && n == 1) || (f == 1 && n >= 5);
-            String what = ball ? "bola" : cam ? "el pez vuelve a la cámara" : azar ? "azar / predeterminada" : next ? "siguiente" : dislike ? "no me gusta" : "nada";
+            String what = ball ? "bola" : cam ? "los peces se esconden / salen" : azar ? "azar / predeterminada" : next ? "siguiente" : dislike ? "no me gusta" : "nada";
             String line = f + (f == 1 ? " dedo" : " dedos") + " × " + n + " → " + what;
             gestLog.insert(0, line + "\n"); if (gestLog.length() > 400) gestLog.setLength(400);
             if (!ball && !azar && !next && !dislike && (n >= 2 || f >= 2)) toast(line);   // si no hizo nada, muestra qué contó
