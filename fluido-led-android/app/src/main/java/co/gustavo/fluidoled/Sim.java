@@ -126,7 +126,13 @@ public final class Sim {
     public synchronized void configure(Cfg c, int w, int h) {
         C = c; W = Math.max(1, w); Hs = Math.max(1, h);
         cols = Math.max(4, C.cols);
-        rows = C.rows > 0 ? C.rows : Math.max(6, Math.round(Hs / ((float) W / cols)));
+        int rowsCfg = C.rows;
+        if (gameMode && C.clock != 0) {                       // juego: cada píxel de la hora mide al menos 2 LEDs, para que la bola quepa por los pasos
+            int c2 = cols;
+            while (c2 < 96 && clockLedsPerPixel(c2) < 2) c2++;
+            if (c2 < 96) { if (rowsCfg > 0) rowsCfg = Math.round(rowsCfg * c2 / (float) cols); cols = c2; }
+        }
+        rows = rowsCfg > 0 ? rowsCfg : Math.max(6, Math.round(Hs / ((float) W / cols)));
         int n = cols * rows;
         pixels = new int[n]; dens = new float[n]; dens2 = new float[n]; spd = new float[n]; shp = new float[n];
         // el pez sigue nadando aunque cambie la combinación (no se reinicia)
@@ -142,6 +148,14 @@ public final class Sim {
         }
     }
 
+    /** LEDs por píxel de la fuente que tendría la hora con tantas columnas (misma regla que buildClock, hora más ancha). */
+    int clockLedsPerPixel(int cc) {
+        float ww = !"off".equals(C.hg) ? 165f : 300f, wh = ww * Hs / W, lw = ww / cc, fw = 25;
+        float fpWant = Math.min(ww * (C.csize / 100f) * .92f / fw, wh * .16f / 7);
+        int nl = Math.max(1, Math.round(fpWant / lw));
+        while (nl > 1 && fw * nl * lw > ww * .97f) nl--;
+        return nl;
+    }
     boolean hasShapes() { return !"ninguna".equals(C.shape); }
     boolean isContainer() { return hasShapes() && "recipiente".equals(C.mode); }
     boolean isDynamic() { return hasShapes() && ("flota".equals(C.mode) || "hunde".equals(C.mode)); }
@@ -389,7 +403,7 @@ public final class Sim {
                 if (k == 'H' && holeHere && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
                 // diagonal de LEDs que solo se tocan por la punta (7, cola del 9, esquinas del 3...): para la bola es una rampa lisa,
                 // no una escalera con rendijas donde se encaja. Si la rendija es un hoyo, se deja tal cual.
-                if (k == '1' && r < 6 && nsg < segs.length - 4) for (int dc = -1; dc <= 1; dc += 2) {
+                if (k == '1' && nl >= 2 && r < 6 && nsg < segs.length - 4) for (int dc = -1; dc <= 1; dc += 2) {
                     int c2 = c + dc; if (c2 < 0 || c2 >= g[r + 1].length() || g[r + 1].charAt(c2) != '1') continue;
                     char a1 = g[r].charAt(c2), a2 = g[r + 1].charAt(c);
                     if (a1 == '1' || a2 == '1' || a1 == 'H' || a2 == 'H') continue;
