@@ -89,6 +89,13 @@ public final class Sim {
     float colonX = -1, colonY = -1, colonH;              // punto de arriba de los dos puntos: ancla del hilo
     float goalT = 0;                                      // celebración al meter la bola
     public boolean allowFish = true;                      // el pez solo en el fondo de pantalla
+    public boolean gameMode = false;                      // el juego solo en la app Juego (en el fondo, deslizar es del lanzador)
+    float g0x, g0y;                                       // inclinación al lanzar: cuenta como "plano" para la bola
+    public int hapticBounce; public boolean hapticGoal;   // eventos para vibrar (los lee la app)
+    int throwsThisRound;                                  // lanzamientos desde que salió el anillo
+    public final int[] bestDigit = new int[10];           // récord por último dígito de la hora
+    public final String[] bestDigitTime = new String[10]; // a qué hora se hizo cada récord
+    public boolean digitRecordChanged;
     public int score = 0, best = 0;                       // bolas metidas en este minuto y récord
     String scoreMinute = ""; boolean rehang;
     long fastStart = System.currentTimeMillis(), fastT0 = System.nanoTime();
@@ -283,7 +290,8 @@ public final class Sim {
         return c;
     }
     float dayFrac() { Calendar d = nowT(); return (d.get(Calendar.HOUR_OF_DAY) * 3600 + d.get(Calendar.MINUTE) * 60 + d.get(Calendar.SECOND) + d.get(Calendar.MILLISECOND) / 1000f) / 86400f; }
-    float hgFrac() { float f = dayFrac(); return "llenar".equals(C.hg) ? f : 1 - f; }
+    public volatile float battery = 1; public volatile boolean charging;   // nivel de batería (modo "bateria")
+    float hgFrac() { if ("bateria".equals(C.hg)) return battery; float f = dayFrac(); return "llenar".equals(C.hg) ? f : 1 - f; }
     String clockText() {
         Calendar t = nowT(); int hh = t.get(Calendar.HOUR_OF_DAY), mm = t.get(Calendar.MINUTE);
         if (C.c24 == 0) { hh = hh % 12; if (hh == 0) hh = 12; }
@@ -305,6 +313,24 @@ public final class Sim {
             animDelay = new float[ckGlyphs];
             for (int g = 0; g < ckGlyphs; g++) animDelay[g] = g * .13f + rnd.nextFloat() * .1f;
         } else clockAnim = false;
+    }
+    /** 0 de día, 1 de noche (22:00–6:00), con una hora de transición a cada lado. */
+    float nightFactor() {
+        Calendar t = nowT(); float h = t.get(Calendar.HOUR_OF_DAY) + t.get(Calendar.MINUTE) / 60f;
+        if (h >= 22 || h < 6) return 1;
+        if (h >= 21) return h - 21;
+        if (h < 7) return 7 - h;
+        return 0;
+    }
+    /** Cuánto se está moviendo la escena (para bajar los cuadros por segundo en reposo y ahorrar batería). */
+    public synchronized float activity() {
+        float s = 0; int n = 0;
+        for (int i = 0; i < N; i += 6) { s += Math.abs(vx[i]) + Math.abs(vy[i]); n++; }
+        float a = n > 0 ? s / n : 0;
+        if (creature != IDLE || clockAnim || touching || dropping || rippleT > 0 || heartT > 0 || goalT > 0) a += 10;
+        if (!"off".equals(C.hg) && (C.flow > 0 || charging) ) a += 10;
+        if (hypot(gx - sgx * C.grav / 100f, gy - sgy * C.grav / 100f) > .01f) a += 10;   // el cel se está inclinando
+        return a;
     }
     static float easeInOut(float p) { return p < .5f ? 4 * p * p * p : 1 - (float) Math.pow(-2 * p + 2, 3) / 2; }
     /** Marca los LEDs de la hora en su posición animada (cada píxel de la fuente es una caja de fpx x fpy). */
@@ -623,6 +649,12 @@ public final class Sim {
     public synchronized boolean screenTap(int fingers, long tMs, float sx, float sy) {
         Body b = creatureBody();
         if (b == null) return false;
+        if (!gameMode) {                                          // fondo de pantalla: 3 toques = pez (y otros 3 = anillo otra vez)
+            if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
+            sBurst++; sLast = tMs; burst = sBurst; tapShow = 1.6f;
+            if (sBurst >= 3) { toggleFish(b); sBurst = 0; return true; }
+            return false;
+        }
         boolean ball = creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO;
         if (!ball) return false;                                  // con el anillo quieto los toques no hacen nada (dos dedos: otra combinación)
         if (tMs - sLast > 1300) { sBurst = 0; sStart = tMs; }
@@ -630,8 +662,14 @@ public final class Sim {
         if (sBurst >= 3) { toRing(b); sBurst = 0; }
         return true;
     }
+    /** Fondo de pantalla: el anillo se vuelve pez, o el pez vuelve a ser anillo. */
+    void toggleFish(Body b) {
+        if (creature == PEZ) { creature = VUELTA; b.vx = b.vy = 0; flash = 1; }
+        else if (allowFish) startFish(b);
+    }
     /** El píxel vuelve a ser anillo donde esté. */
     void toRing(Body b) {
+        throwsThisRound = 0;
         creature = VUELTA; b.vx = b.vy = 0; armed = false; rehang = false; flash = 1;
         if (shrink <= 0) shrink = 1;
     }
@@ -647,8 +685,9 @@ public final class Sim {
         burst++; lastTapMs = tMs; tapShow = 1.6f;
         Body b = creatureBody();
         if (b == null) return;
+        if (!gameMode) { if (burst == 3) toggleFish(b); return; }   // fondo: 3 toques atrás = pez / anillo
         if (burst == 3 && (creature == BALA || creature == PAUSA || creature == TELA || creature == PENDULO)) toRing(b);   // 3 toques: vuelve a ser anillo
-        else if (burst >= 4 && allowFish) startFish(b);
+
     }
     void startPendulum(Body b, float halfT) {
         pHalf = Math.max(.5f, Math.min(1.6f, halfT));
@@ -704,12 +743,15 @@ public final class Sim {
             // Bola de laberinto: rueda con la inclinación del cel sobre los números hasta caer en un hoyo.
             shrink = Math.min(1, shrink + sec / .25f);
             morph = Math.max(0, morph - sec / .3f);
-            b.vx = (b.vx + gx * dt) * .996f; b.vy = (b.vy + gy * dt) * .996f;
+            // inclinación relativa a cómo tenías el cel al lanzar (esa posición cuenta como plano), un poco amplificada
+            float ax = (gx - g0x) * 2.2f, ay = (gy - g0y) * 2.2f;
+            b.vx = (b.vx + ax * dt) * .993f; b.vy = (b.vy + ay * dt) * .993f;
             float sp = hypot(b.vx, b.vy); if (sp > 10) { b.vx *= 10 / sp; b.vy *= 10 / sp; }
             b.x += b.vx * dt; b.y += b.vy * dt;
             float r = pixelR() * .75f, rest = .5f;
-            if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * rest; b.vy *= .97f; } else if (b.x > WW - r) { b.x = WW - r; b.vx = -Math.abs(b.vx) * rest; b.vy *= .97f; }
-            if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy) * rest; b.vx *= .97f; } else if (b.y > WH - r) { b.y = WH - r; b.vy = -Math.abs(b.vy) * rest; b.vx *= .97f; }
+            float impact = 0;
+            if (b.x < r) { impact = Math.max(impact, Math.abs(b.vx)); b.x = r; b.vx = Math.abs(b.vx) * rest; b.vy *= .97f; } else if (b.x > WW - r) { impact = Math.max(impact, Math.abs(b.vx)); b.x = WW - r; b.vx = -Math.abs(b.vx) * rest; b.vy *= .97f; }
+            if (b.y < r) { impact = Math.max(impact, Math.abs(b.vy)); b.y = r; b.vy = Math.abs(b.vy) * rest; b.vx *= .97f; } else if (b.y > WH - r) { impact = Math.max(impact, Math.abs(b.vy)); b.y = WH - r; b.vy = -Math.abs(b.vy) * rest; b.vx *= .97f; }
             if (hasStatic()) {
                 for (int it = 0; it < 2; it++) {
                     float d = sdfStatic(b.x, b.y);
@@ -719,12 +761,14 @@ public final class Sim {
                     b.x += nx * (r - d); b.y += ny * (r - d);
                     float vn = b.vx * nx + b.vy * ny;
                     if (vn < 0) {                          // rebote suave y roce, como una bola en un laberinto
+                        impact = Math.max(impact, -vn);
                         b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
                         float tx = b.vx - (b.vx * nx + b.vy * ny) * nx, ty = b.vy - (b.vx * nx + b.vy * ny) * ny;
                         b.vx -= tx * .02f; b.vy -= ty * .02f;
                     }
                 }
             }
+            if (impact > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (impact * 45)));   // vibración al rebotar
             for (int h = 0; h < holes.length; h += 2) {    // los hoyos: si la bola pasa por uno, cae
                 float dx = holes[h] - b.x, dy = holes[h + 1] - b.y;
                 // atracción suave solo dentro de la celda del hoyo (antes jalaba a través de las paredes y la bola quedaba pegada)
@@ -733,7 +777,8 @@ public final class Sim {
                     goalT = 1.8f; flash = 1;
                     b.x = b.hx0; b.y = b.hy0; b.vx = b.vy = 0; b.a = 0;
                     creature = VUELTA; shrink = 1;          // ¡adentro! el anillo reaparece en su lugar
-                    score++; if (score > best) best = score; rehang = true;
+                    score += throwsThisRound <= 1 ? 2 : 1;   // de un solo lanzamiento vale doble
+                    if (score > best) best = score; rehang = true; hapticGoal = true; throwsThisRound = 0;
                     break;
                 }
             }
@@ -741,8 +786,9 @@ public final class Sim {
         }
         if (creature == VUELTA) {
             shrink = Math.max(0, shrink - sec / .9f);
+            morph = Math.max(0, morph - sec / .8f);
             b.vx = b.vy = 0; b.a *= .9f;
-            if (shrink == 0) { creature = IDLE; rehang = false; }   // anillo listo para deslizar otra vez
+            if (shrink == 0 && morph == 0) { creature = IDLE; rehang = false; b.a = 0; }   // anillo listo para deslizar otra vez
             return;
         }
         if (creature == PENDULO) {
@@ -826,6 +872,10 @@ public final class Sim {
         float ppc = hgOccCells > 15 ? (float) N / hgOccCells : 1.2f;
         int tgt = Math.max(0, Math.min(CAP, Math.round(N + (hgFrac() - hgOcc) * hgAvail * ppc)));
         int diff = tgt - N; float base = C.flow / 60f;
+        if ("bateria".equals(C.hg)) {                         // batería: llueve solo mientras carga, y suben burbujas
+            base = charging ? Math.max(C.flow, 8) / 60f : 0;
+            if (charging && N > 0) for (int k = 0; k < 2; k++) { int i = rnd.nextInt(N); if (py[i] > WH * .6f) { vy[i] -= 2.5f + rnd.nextFloat() * 2; vx[i] += (rnd.nextFloat() - .5f); } }
+        }
         if (diff < -150) draining = true; else if (diff > -10) draining = false;
         hgAdd += base + Math.max(0, diff) * .02f;
         int add = Math.min(25, (int) Math.floor(hgAdd)); hgAdd -= add; if (hgAdd > 30) hgAdd = 30;
@@ -866,7 +916,7 @@ public final class Sim {
         float x = toWX(sx), y = toWY(sy);
         fhN = 0; fingerPush(x, y);
         dragBody = null;
-        for (Body b : bodies) { if (hits(b, x, y)) { dragBody = b; break; } }
+        for (Body b : bodies) { if (!gameMode && b == creatureBody()) continue; if (hits(b, x, y)) { dragBody = b; break; } }   // en el fondo el anillo no se agarra
         if (dragBody != null) { dragBody.drag = true; dragBody.tx = x; dragBody.ty = y; touching = false; }
         else { touching = true; tx0 = x; ty0 = y; }
     }
@@ -882,23 +932,53 @@ public final class Sim {
     }
     public synchronized boolean dragging() { return dragBody != null; }
     public float heartT = 0;                                  // animación al guardar una favorita
+    // gota de notificación: cae desde arriba y salpica el fluido con el color de la app que avisa
+    float dropX, dropY, dropV, rippleT, rippleX, rippleY; int[] dropColor = WHITE; boolean dropping;
+    public synchronized void notificationDrop(int[] color) {
+        if (C.gotas == 0) return;
+        dropX = WW * (.2f + rnd.nextFloat() * .6f); dropY = 0; dropV = .5f; dropColor = color; dropping = true;
+    }
+    void dropStep(float el) {
+        if (dropping) {
+            for (int k = 0; k < 2; k++) {
+                dropV += .18f; dropY += dropV;
+                boolean hit = dropY >= WH - 2;
+                for (int i = 0; i < N && !hit; i += 3) if (Math.abs(px[i] - dropX) < 6 && Math.abs(py[i] - dropY) < 6) hit = true;   // llegó al fluido
+                if (!hit && hasStatic() && sdfStatic(dropX, dropY) < 0) hit = true;
+                if (hit) {
+                    dropping = false; rippleT = 1; rippleX = dropX; rippleY = dropY; flash = .6f;
+                    for (int i = 0; i < N; i++) {                        // salpicadura
+                        float dx = px[i] - dropX, dy = py[i] - dropY, d = hypot(dx, dy);
+                        if (d < 36 && d > .01f) { float f = (1 - d / 36) * 5; vx[i] += dx / d * f; vy[i] += dy / d * f - f * .8f; }
+                    }
+                    break;
+                }
+            }
+        }
+        if (rippleT > 0) rippleT = Math.max(0, rippleT - el / 900f);
+    }
+    /** Velocidad del dedo en los últimos ~100 ms, en unidades de la simulación por paso. */
+    float[] flingVelocity() {
+        long now = System.nanoTime(); int i0 = fhN - 1;
+        while (i0 > 0 && now - fhT[i0 - 1] < 100_000_000L) i0--;
+        float vx = 0, vy = 0;
+        if (fhN >= 2 && i0 < fhN - 1) {
+            float dtMs = Math.max(8, (fhT[fhN - 1] - fhT[i0]) / 1e6f);
+            vx = (fhX[fhN - 1] - fhX[i0]) / dtMs * 16.67f * .9f; vy = (fhY[fhN - 1] - fhY[i0]) / dtMs * 16.67f * .9f;
+        }
+        float sp = hypot(vx, vy); if (sp > 16) { vx *= 16 / sp; vy *= 16 / sp; }
+        return new float[]{vx, vy};
+    }
     public synchronized void touchUp() {
         touching = false;
         Body cb = creatureBody();
         if (dragBody != null && dragBody == cb && (creature == IDLE || creature == VUELTA || creature == BALA || creature == PAUSA)) {
-            // velocidad del dedo en los últimos ~100 ms -> velocidad del lanzamiento
-            long now = System.nanoTime(); int i0 = fhN - 1;
-            while (i0 > 0 && now - fhT[i0 - 1] < 100_000_000L) i0--;
-            float vx = 0, vy = 0;
-            if (fhN >= 2 && i0 < fhN - 1) {
-                float dtMs = Math.max(8, (fhT[fhN - 1] - fhT[i0]) / 1e6f);
-                vx = (fhX[fhN - 1] - fhX[i0]) / dtMs * 16.67f * .9f; vy = (fhY[fhN - 1] - fhY[i0]) / dtMs * 16.67f * .9f;
-            }
-            float sp = hypot(vx, vy); if (sp > 16) { vx *= 16 / sp; vy *= 16 / sp; sp = 16; }
+            float[] fv = flingVelocity(); float vx = fv[0], vy = fv[1], sp = hypot(vx, vy);   // velocidad del lanzamiento
             dragBody.drag = false;
             if (sp > 1.2f || creature == BALA || creature == PAUSA) {   // deslizado: se vuelve el píxel y sale con esa velocidad
                 dragBody.vx = vx; dragBody.vy = vy; dragBody.w = (rnd.nextFloat() - .5f) * .2f;
                 creature = BALA; restT = 0; armed = false;
+                g0x = gx; g0y = gy; throwsThisRound++;          // la posición actual del cel cuenta como plano
             } else { dragBody.vx = dragBody.vy = 0; }                    // solo lo moviste despacio: sigue siendo anillo
             dragBody = null; return;
         }
@@ -934,9 +1014,19 @@ public final class Sim {
         tapShow = Math.max(0, tapShow - el / 1000f);
         goalT = Math.max(0, goalT - el / 1000f);
         heartT = Math.max(0, heartT - el / 1000f);
+        dropStep(el);
         if (clockAnim) { animT += el / 1000f; if (animT > ANIM_DUR + .7f) clockAnim = false; }
         if (armed) { armedT -= el / 1000f; if (armedT <= 0) { armed = false; if (creature == PAUSA) creature = BALA; } }   // si no anclas, sigue cayendo
-        if (ckOn) { String m = clockText(); if (!m.equals(scoreMinute)) { scoreMinute = m; score = 0; } }   // cada minuto se empieza de cero
+        if (ckOn) {
+            String m = clockText();
+            if (!m.equals(scoreMinute)) {                      // cada minuto se empieza de cero
+                if (score > 0 && scoreMinute.length() > 0) {    // récord por último dígito, con la hora en que se hizo
+                    int d = scoreMinute.charAt(scoreMinute.length() - 1) - '0';
+                    if (d >= 0 && d <= 9 && score > bestDigit[d]) { bestDigit[d] = score; bestDigitTime[d] = scoreMinute; digitRecordChanged = true; }
+                }
+                scoreMinute = m; score = 0;
+            }
+        }
         rasterize();
     }
 
@@ -1023,7 +1113,7 @@ public final class Sim {
             }
         }
     }
-    boolean gameOn() { return ckOn && creatureBody() != null && (best > 0 || creature == PENDULO || creature == BALA || creature == VUELTA); }
+    boolean gameOn() { return gameMode && ckOn && creatureBody() != null && (best > 0 || creature == PENDULO || creature == BALA || creature == VUELTA); }
 
     void rasterize() {
         int n = cols * rows;
@@ -1056,7 +1146,7 @@ public final class Sim {
             float v = hasB ? sdfShapes(wx, wy) : 1e9f;
             if (drAny && drG[id] != 0) v = -1e6f;
             if (ckOn && (clockAnim ? animMask[id] != 0 : sdfClock(wx, wy) < 0)) v = -2e6f;
-            if (!clockAnim) for (int h = 0; h < holes.length; h += 2)
+            if (!clockAnim && gameMode) for (int h = 0; h < holes.length; h += 2)
                 if (Math.abs(wx - holes[h]) < holeHX && Math.abs(wy - holes[h + 1]) < holeHY) { v = -3e6f; break; }
             shp[id] = v;
         }
@@ -1073,6 +1163,7 @@ public final class Sim {
         if (sat < 70) HC = rgb(255, 214, 0);   // reloj blanco o gris: hoyos amarillos
         float edge = Math.max(lw, lh) * .6f;
         int avail = 0, occ = 0;
+        float night = C.noche != 0 ? nightFactor() : 0;
         if (overlay == null || overlay.length != n) overlay = new byte[n];
         java.util.Arrays.fill(overlay, (byte) 0);
         if (heartT > 0) {                                  // corazón que late al guardar la estética
@@ -1082,6 +1173,28 @@ public final class Sim {
                 if (Y + X > 1) d = (float) Math.sqrt(dot2(X - .25f, Y - .75f)) - (float) (Math.sqrt(2) / 4);
                 else { float m = .5f * Math.max(X + Y, 0); d = (float) Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * sign(X - Y); }
                 if (d < 0) overlay[id] = 3;
+            }
+        }
+        Body ab = creatureBody();
+        if (ab != null && dragBody == ab && (creature == IDLE || creature == VUELTA || creature == BALA)) {   // puntería mientras deslizas
+            float[] fv = flingVelocity(); float sp = hypot(fv[0], fv[1]);
+            if (sp > 1.2f) {
+                float x = ab.x, y = ab.y, vx = fv[0], vy = fv[1];
+                for (int k = 1; k <= 48; k++) {
+                    x += vx; y += vy;
+                    if (x < 0 || x > WW) { vx = -vx; x = Math.max(0, Math.min(WW, x)); }
+                    if (y < 0 || y > WH) { vy = -vy; y = Math.max(0, Math.min(WH, y)); }
+                    if (hasStatic() && sdfStatic(x, y) < 0) break;
+                    if (k % 4 == 0) { int lx = (int) (x / lw), ly = (int) (y / lh); if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 4; }
+                }
+            }
+        }
+        if (dropping) { int lx = (int) (dropX / lw), ly = (int) (dropY / lh); if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 5; }
+        if (rippleT > 0) {                                  // onda de la gota
+            float rad = (1 - rippleT) * WW * .25f + 4, th = Math.max(lw, lh) * .7f;
+            for (int y = 0, id = 0; y < rows; y++) for (int x = 0; x < cols; x++, id++) {
+                float d = hypot((x + .5f) * lw - rippleX, (y + .5f) * lh - rippleY);
+                if (Math.abs(d - rad) < th && overlay[id] == 0) overlay[id] = 6;
             }
         }
         if (gameOn()) {                                   // puntaje de este minuto (izquierda) y récord (derecha)
@@ -1141,7 +1254,11 @@ public final class Sim {
             }
             if (overlay[id] == 1) { r = HC[0]; g = HC[1]; bl = HC[2]; b = 1; }
             else if (overlay[id] == 2) { r = 210; g = 210; bl = 210; b = .55f; }
+            else if (overlay[id] == 5) { r = dropColor[0]; g = dropColor[1]; bl = dropColor[2]; b = 1; }
+            else if (overlay[id] == 6) { r = dropColor[0]; g = dropColor[1]; bl = dropColor[2]; b = Math.max(b, rippleT * .8f); }
+            else if (overlay[id] == 4) { r = SC[0]; g = SC[1]; bl = SC[2]; b = .45f; }
             else if (overlay[id] == 3) { r = 255; g = 60; bl = 110; b = Math.min(1, heartT); }
+            if (night > 0) { b *= 1 - .45f * night; r *= 1 - .22f * night; g *= 1 - .08f * night; }   // de noche: más tenue y más frío
             pixels[id] = (clamp255(b * 255) << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(bl);
             if (!(hasB || hasC) || shp[id] >= 0) { avail++; if (fluidB > .5f) occ++; }
         }

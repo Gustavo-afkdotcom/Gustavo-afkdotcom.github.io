@@ -45,6 +45,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
     private void applyActive() {
         sim.configure(active, width, height);
         sim.best = savedBest;
+        Store.loadDigitRecords(this, sim);
         renderer.prepare(width, height, sim.cols, sim.rows, active.led, active.off != 0, sim.offColor());
         taps.sens = active.tsens / 100f;
     }
@@ -129,12 +130,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
             if (active == null || "fija".equals(cfg.estetica)) active = "aleatoria".equals(cfg.estetica) ? Aesthetics.random(cfg, rnd) : cfg;
             applyActive(); applyPending = false;
         }
-        sim.allowFish = false;   // en el juego no hay pez
+        sim.allowFish = false; sim.gameMode = true;   // en la app Juego: se juega, sin pez
         if (applyPending) { applyPending = false; applyActive(); }
         long now = SystemClock.uptimeMillis();
         sim.frame(lastFrame == 0 ? 16.67f : now - lastFrame);
         lastFrame = now;
         if (sim.best > savedBest) { savedBest = sim.best; Store.prefs(this).edit().putInt(KEY_BEST, savedBest).apply(); }
+        if (sim.digitRecordChanged) { sim.digitRecordChanged = false; Store.saveDigitRecords(this, sim); }
+        if (sim.hapticGoal) { sim.hapticGoal = false; sim.hapticBounce = 0; vibrate(60, 255); }        // acierto: vibración larga
+        else if (sim.hapticBounce > 0) { int a = sim.hapticBounce; sim.hapticBounce = 0; vibrate(12, Math.max(40, a)); }   // rebote: toque corto
         Canvas c = null;
         try {
             c = h.getSurface().lockHardwareCanvas();
@@ -175,6 +179,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback, Ch
         }
     }
 
+    private android.os.Vibrator vib;
+    private long lastVib;
+    private void vibrate(int ms, int amp) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastVib < 45) return;      // no saturar con rebotes seguidos
+        lastVib = now;
+        try {
+            if (vib == null) vib = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && vib.hasVibrator()) vib.vibrate(android.os.VibrationEffect.createOneShot(ms, Math.max(1, Math.min(255, amp))));
+        } catch (Exception ignored) {}
+    }
     private long lastShake;
     @Override
     public void onSensorChanged(SensorEvent e) {

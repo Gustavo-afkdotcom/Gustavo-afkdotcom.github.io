@@ -58,6 +58,8 @@ final class Store {
         c.csize = o.optInt("csize", c.csize);
         c.flow = o.optInt("flow", c.flow);
         c.tsens = o.optInt("tsens", c.tsens);
+        c.noche = o.optInt("noche", c.noche);
+        c.gotas = o.optInt("gotas", c.gotas);
     }
 
     /** Solo la parte estética (lo que cambia entre variaciones). */
@@ -101,5 +103,22 @@ final class Store {
         if (f != null && f.optJSONObject("cfg") != null) apply(c, f.optJSONObject("cfg"));
         Aesthetics.lockClock(base, c, null);   // la hora conserva su tamaño
         return c;
+    }
+    static final String KEY_DIGITS = "digits";
+    /** Récord por último dígito de la hora y la hora en que se hizo. */
+    static void loadDigitRecords(Context ctx, Sim sim) {
+        try {
+            JSONObject o = new JSONObject(prefs(ctx).getString(KEY_DIGITS, "{}"));
+            JSONArray d = o.optJSONArray("d"), t = o.optJSONArray("t");
+            for (int i = 0; i < 10; i++) { sim.bestDigit[i] = d != null ? d.optInt(i, 0) : 0; sim.bestDigitTime[i] = t != null ? t.optString(i, "") : ""; }
+        } catch (Exception ignored) {}
+    }
+    static void saveDigitRecords(Context ctx, Sim sim) {
+        try {
+            JSONArray d = new JSONArray(), t = new JSONArray();
+            for (int i = 0; i < 10; i++) { d.put(sim.bestDigit[i]); t.put(sim.bestDigitTime[i] == null ? "" : sim.bestDigitTime[i]); }
+            JSONObject o = new JSONObject(); o.put("d", d); o.put("t", t);
+            prefs(ctx).edit().putString(KEY_DIGITS, o.toString()).apply();
+        } catch (Exception ignored) {}
     }
 }

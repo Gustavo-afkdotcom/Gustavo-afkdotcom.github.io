@@ -90,6 +90,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void saveConfig(String json) { Store.prefs(MainActivity.this).edit().putString(Store.KEY_CFG, json).apply(); }
         @JavascriptInterface public void play() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GameActivity.class))); }
         @JavascriptInterface public int getBest() { return Store.prefs(MainActivity.this).getInt(GameActivity.KEY_BEST, 0); }
+        @JavascriptInterface public boolean hasNotifAccess() {
+            String en = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return en != null && en.contains(getPackageName());
+        }
+        @JavascriptInterface public void openNotifAccess() {
+            runOnUiThread(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); } catch (Exception ignored) {} });
+        }
+        @JavascriptInterface public String getDigitRecords() { return Store.prefs(MainActivity.this).getString(Store.KEY_DIGITS, "{}"); }
+        @JavascriptInterface public void shareRecord() { runOnUiThread(() -> Share.shareRecord(MainActivity.this)); }
         @JavascriptInterface public String getFavorites() { return Store.favorites(MainActivity.this).toString(); }
         @JavascriptInterface public void removeFavorite(int i) {
             org.json.JSONArray a = Store.favorites(MainActivity.this), b = new org.json.JSONArray();

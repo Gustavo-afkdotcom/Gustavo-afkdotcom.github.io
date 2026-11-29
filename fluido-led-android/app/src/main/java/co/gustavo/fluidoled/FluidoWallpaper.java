@@ -37,7 +37,8 @@ public class FluidoWallpaper extends WallpaperService {
         private SurfaceHolder holder;
         private int width, height;
         private volatile boolean visible, running, needConfig = true;
-        private long lastFrame, lastDiag, lastLockCheck;
+        private long lastFrame, lastDiag, lastLockCheck, lastBattery, idleSince;
+        private int frameN;
         private int savedBest;
         private int nTouch, nCommand, nBackTap, nFigureTap;
         private String lastCommand = "";
@@ -49,7 +50,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 20);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 21);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -95,7 +96,16 @@ public class FluidoWallpaper extends WallpaperService {
         }
 
         @Override
-        public void onSharedPreferenceChanged(SharedPreferences p, String key) { if (Store.KEY_CFG.equals(key) || Store.KEY_DRAW.equals(key)) needConfig = true; }
+        public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+            if (Store.KEY_CFG.equals(key) || Store.KEY_DRAW.equals(key)) needConfig = true;
+            if (GotaListener.KEY_NOTIF.equals(key)) {          // llegó una notificación: cae una gota del color de esa app
+                String v = p.getString(key, ""); int bar = v.indexOf('|');
+                String pkg = bar >= 0 ? v.substring(bar + 1) : v;
+                float hue = ((pkg.hashCode() % 360) + 360) % 360;
+                sim.notificationDrop(Sim.hexRgb(Aesthetics.hsv(hue, .8f, 1)));
+                idleSince = 0;
+            }
+        }
 
         @Override
         public void onVisibilityChanged(boolean v) {
@@ -137,6 +147,20 @@ public class FluidoWallpaper extends WallpaperService {
             }
             if (applyPending) { applyPending = false; applyActive(); }
             long now = SystemClock.uptimeMillis();
+            if (now - lastBattery > 20000 || lastBattery == 0) {   // nivel de batería y si está cargando
+                lastBattery = now;
+                android.content.Intent bi = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+                if (bi != null) {
+                    int lvl = bi.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), sc = bi.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                    int st = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                    if (lvl >= 0 && sc > 0) sim.battery = lvl / (float) sc;
+                    sim.charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL;
+                }
+            }
+            // ahorro de batería: con todo quieto, solo 15 cuadros por segundo
+            frameN++;
+            if (sim.activity() > .25f) idleSince = 0; else if (idleSince == 0) idleSince = now;
+            if (idleSince != 0 && now - idleSince > 2000 && frameN % 4 != 0) { Choreographer.getInstance().postFrameCallback(this); return; }
             float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
             lastFrame = now;
             sim.frame(ms);
@@ -206,7 +230,7 @@ public class FluidoWallpaper extends WallpaperService {
         private int fingers; private boolean moved, strokeOk;
         @Override
         public void onTouchEvent(MotionEvent e) {
-            lastRawTouch = SystemClock.uptimeMillis();
+            lastRawTouch = SystemClock.uptimeMillis(); idleSince = 0;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     nTouch++;
