@@ -50,7 +50,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 21);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 22);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -98,13 +98,6 @@ public class FluidoWallpaper extends WallpaperService {
         @Override
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if (Store.KEY_CFG.equals(key) || Store.KEY_DRAW.equals(key)) needConfig = true;
-            if (GotaListener.KEY_NOTIF.equals(key)) {          // llegó una notificación: cae una gota del color de esa app
-                String v = p.getString(key, ""); int bar = v.indexOf('|');
-                String pkg = bar >= 0 ? v.substring(bar + 1) : v;
-                float hue = ((pkg.hashCode() % 360) + 360) % 360;
-                sim.notificationDrop(Sim.hexRgb(Aesthetics.hsv(hue, .8f, 1)));
-                idleSince = 0;
-            }
         }
 
         @Override

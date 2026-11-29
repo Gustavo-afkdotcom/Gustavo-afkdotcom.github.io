@@ -34,15 +34,6 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".GotaListener"
-            android:exported="true"
-            android:label="Fluido LED: gotas por notificación"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-        <service
             android:name=".FluidoWallpaper"
             android:exported="true"
             android:label="Fluido LED"

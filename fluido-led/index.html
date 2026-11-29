@@ -155,8 +155,7 @@
 
   <h2>Fondo de pantalla</h2>
   <div class="note">En el fondo no se juega (deslizar es del lanzador): <b>3 toques</b> en la pantalla o atrás del cel y el anillo se vuelve pez; otros 3 y vuelve a ser anillo. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
-  <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button><button class="chip" id="t-gotas">Gota con cada notificación</button></div>
-  <div id="notif-box" style="display:none"><div class="note" id="notif-note"></div><div class="row"><button class="chip" id="b-notif">Dar permiso de notificaciones</button></div></div>
+  <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button></div>
   <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
   <div id="diag-box" style="display:none">
@@ -1262,12 +1261,6 @@ function buildPanel() {
   slider('tsens', v => v + '%');
   chips('o-holes', HOLES, 'holes', () => {});
   toggle('t-noche', 'noche', () => {});
-  toggle('t-gotas', 'gotas', () => {});
-  if (window.FluidoApp && window.FluidoApp.hasNotifAccess) {
-    const ok = window.FluidoApp.hasNotifAccess();
-    $('notif-box').style.display = ok ? 'none' : '';
-    $('notif-note').textContent = 'Para que caiga una gota cuando llega una notificación, Android pide un permiso especial. Fluido LED solo usa qué app avisó (para el color de la gota): no lee ni guarda los mensajes.';
-  }
   if (window.FluidoApp && window.FluidoApp.getDigitRecords) {
     let r = {}; try { r = JSON.parse(window.FluidoApp.getDigitRecords() || '{}'); } catch (e) {}
     const lines = [];
@@ -1304,7 +1297,6 @@ if (APP) {
   $('b-wall').addEventListener('click', () => { try { window.FluidoApp.setWallpaper(); } catch (e) {} });
   $('b-play').addEventListener('click', () => { save(); try { window.FluidoApp.play(); } catch (e) {} });
   $('b-share').addEventListener('click', () => { try { window.FluidoApp.shareRecord(); } catch (e) {} });
-  $('b-notif').addEventListener('click', () => { try { window.FluidoApp.openNotifAccess(); } catch (e) {} });
 }
 snapshotStore();
 if (APP) { save(); try { const d = store && store.getItem('fluidoLedDraw'); window.FluidoApp.saveDrawing(d || ''); } catch (e) {} }
