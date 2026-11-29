@@ -49,7 +49,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 19);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 20);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }

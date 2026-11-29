@@ -456,7 +456,7 @@ public final class Sim {
         float R = BS * ("cuadro".equals(C.shape) ? 1.15f : 1f) * scaleOf(b);
         if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .4f; } else if (b.x > WW - R) { b.x = WW - R; b.vx = -Math.abs(b.vx) * .4f; }
         if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * .4f; } else if (b.y > WH - R) { b.y = WH - R; b.vy = -Math.abs(b.vy) * .4f; }
-        if (hasStatic() && !isContainer()) {
+        if (hasStatic() && !isContainer() && !(creature == PEZ && b == creatureBody())) {   // el pez nada por detrás de la hora: no se atrapa en sus huecos
             float d = sdfStatic(b.x, b.y);
             if (d < R * .9f) {
                 float e = 2, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
@@ -773,6 +773,14 @@ public final class Sim {
         }
         float lx = b.x + (float) Math.cos(heading) * BS * 3, ly = b.y + (float) Math.sin(heading) * BS * 3, m = BS * 1.3f;
         if (lx < m || lx > WW - m || ly < m || ly > WH - m) desired = (float) Math.atan2(WH / 2 - b.y, WW / 2 - b.x);
+        else if (hasStatic()) {                                 // esquiva la hora y los dibujos: gira hacia el lado más despejado
+            float ax = b.x + (float) Math.cos(heading) * BS * 2.2f, ay = b.y + (float) Math.sin(heading) * BS * 2.2f;
+            if (sdfStatic(ax, ay) < BS || sdfStatic(b.x, b.y) < BS * .6f) {
+                float l = sdfStatic(b.x + (float) Math.cos(heading - .8f) * BS * 2.2f, b.y + (float) Math.sin(heading - .8f) * BS * 2.2f);
+                float rr = sdfStatic(b.x + (float) Math.cos(heading + .8f) * BS * 2.2f, b.y + (float) Math.sin(heading + .8f) * BS * 2.2f);
+                desired = heading + (l > rr ? -1.2f : 1.2f);
+            }
+        }
         float diff = desired - heading;
         while (diff > Math.PI) diff -= 2 * Math.PI;
         while (diff < -Math.PI) diff += 2 * Math.PI;
