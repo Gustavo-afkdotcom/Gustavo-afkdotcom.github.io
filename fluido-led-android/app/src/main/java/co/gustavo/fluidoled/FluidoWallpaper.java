@@ -50,7 +50,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 26); o.put("grav", nGrav);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 27); o.put("grav", nGrav);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -68,6 +68,7 @@ public class FluidoWallpaper extends WallpaperService {
         }
         private void applyActive() {
             sim.configure(active, width, height);
+            updateCamera();
             Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_CURRENT, Store.looks(active).toString()).apply();   // para "me gusta" desde la app
             sim.best = savedBest = Store.prefs(FluidoWallpaper.this).getInt(GameActivity.KEY_BEST, 0);
             renderer.prepare(width, height, sim.cols, sim.rows, cfg != null && cfg.liso != 0 ? "liso" : active.led, active.off != 0, sim.offColor());
@@ -225,11 +226,66 @@ public class FluidoWallpaper extends WallpaperService {
             if (WallpaperManager.COMMAND_TAP.equals(action) && SystemClock.uptimeMillis() - lastRawTouch > 600) {
                 sim.touchDown(x, y);
                 handler.postDelayed(sim::touchUp, 220);           // un toque corto: salpica el fluido en ese punto
-                nFigureTap++; sim.screenTap(1, SystemClock.uptimeMillis(), x, y);
+                nFigureTap++; addTap(1, x, y);
             }
             return null;
         }
 
+        // ---------- gestos del inicio ----------
+        // 1 dedo x3: aparece una bola donde tocaste · 2 dedos x3: la bola entra por la cámara y sale un pez (con el pez: vuelve el anillo)
+        // 3 dedos x3: al azar <-> tu predeterminada · 3 dedos x2: siguiente de la carpeta (favorita o aleatoria) · 3 dedos x1: no me gusta
+        private int seqFingers, seqCount; private float seqX, seqY; private long seqLast;
+        private final Runnable seqResolve = this::resolveTaps;
+        private void addTap(int f, float x, float y) {
+            long now = SystemClock.uptimeMillis();
+            handler.removeCallbacks(seqResolve);
+            if (seqCount > 0 && (f != seqFingers || now - seqLast > 500)) resolveTaps();
+            seqFingers = f; seqCount++; seqX = x; seqY = y; seqLast = now;
+            handler.postDelayed(seqResolve, 520);
+        }
+        private void resolveTaps() {
+            int f = seqFingers, n = seqCount; seqCount = 0;
+            if (n == 0) return;
+            idleSince = 0;
+            if (f == 1 && n >= 3) sim.spawnBall(seqX, seqY);
+            else if (f == 2 && n >= 3) sim.cameraGesture();
+            else if (f >= 3 && n >= 3) {
+                boolean azar = Store.toggleAzar(FluidoWallpaper.this);
+                toast(azar ? "Al azar" : "Tu predeterminada");
+            } else if (f >= 3 && n == 2) nextInFolder();
+            else if (f >= 3 && active != null) {
+                String label = Store.banCombo(FluidoWallpaper.this, active);
+                active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true;
+                toast("✕ No volverá a salir: " + label);
+            }
+        }
+        /** Siguiente opción de la carpeta en la que estás: otra aleatoria, o la siguiente favorita. */
+        private void nextInFolder() {
+            if (cfg == null) return;
+            if ("aleatoria".equals(cfg.estetica)) { active = Aesthetics.random(cfg, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true; toast(Aesthetics.label(active)); return; }
+            Cfg f = Store.nextFavorite(FluidoWallpaper.this, cfg);
+            if (f == null) { toast("Aún no tienes favoritas: mantén dos dedos quietos para guardar una"); return; }
+            active = f; applyPending = true;
+            try { org.json.JSONArray a = Store.favorites(FluidoWallpaper.this); int i = Store.prefs(FluidoWallpaper.this).getInt(Store.KEY_FAV_IDX, 0); toast("♥ " + a.getJSONObject(i).optString("label")); } catch (Exception ignored) {}
+        }
+        /** Dónde está la cámara (el hoyo de la pantalla), en píxeles del fondo. */
+        private void updateCamera() {
+            float cx = width / 2f, cy = height * .028f, cr = Math.min(width, height) * .03f;
+            try {
+                DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+                Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                if (android.os.Build.VERSION.SDK_INT >= 29 && d != null && d.getCutout() != null) {
+                    android.graphics.Rect best = null;
+                    for (android.graphics.Rect r : d.getCutout().getBoundingRects()) if (best == null || r.top < best.top) best = r;
+                    if (best != null) {
+                        android.util.DisplayMetrics m = new android.util.DisplayMetrics(); d.getRealMetrics(m);
+                        float kx = width / (float) Math.max(1, m.widthPixels), ky = height / (float) Math.max(1, m.heightPixels);
+                        cx = best.exactCenterX() * kx; cy = best.exactCenterY() * ky; cr = Math.max(best.width() * kx, best.height() * ky) / 2f;
+                    }
+                }
+            } catch (Exception ignored) {}
+            sim.setCamera(cx, cy, cr);
+        }
         private int fingers; private boolean moved, strokeOk, liked; private float likeX, likeY;
         private final Runnable likeHold = () -> {                 // mantener dos dedos quietos: me gusta (se guarda como favorita)
             if (active == null) return;
@@ -263,21 +319,10 @@ public class FluidoWallpaper extends WallpaperService {
                     handler.removeCallbacks(likeHold);
                     sim.touchUp();
                     if (liked) { liked = false; break; }
-                    // toque corto sin arrastrar: cuenta para los gestos (1 dedo: hilo, 2 dedos: pez)
+                    // toque corto sin arrastrar: se cuenta según cuántos dedos y se decide al terminar la serie
                     if (!moved && SystemClock.uptimeMillis() - downT < 350) {
                         nFigureTap++;
-                        if (fingers >= 3 && active != null) {                // tres dedos: no me gusta, no vuelve a salir
-                            String label = Store.banCombo(FluidoWallpaper.this, active);
-                            active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true;
-                            toast("✕ No volverá a salir: " + label);
-                            break;
-                        }
-                        if (fingers == 2) {                                // dos dedos: de tu predeterminada al azar, y de vuelta
-                            boolean azar = Store.toggleAzar(FluidoWallpaper.this);
-                            toast(azar ? "Al azar · dos dedos otra vez = tu predeterminada" : "Tu predeterminada");
-                            break;
-                        }
-                        sim.screenTap(1, SystemClock.uptimeMillis(), downX, downY);
+                        addTap(fingers, downX, downY);
                     } else if (moved && strokeOk && fingers == 1 && active != null && HeartRecognizer.isHeart(stroke, np / 2)) {
                         String label = Store.addFavorite(FluidoWallpaper.this, active); sim.heartT = 1.6f;   // corazón: guardar esta estética
                         toast("♥ Guardada: " + label);

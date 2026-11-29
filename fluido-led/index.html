@@ -75,12 +75,13 @@
   <div id="fav-box" style="display:none">
     <div class="row" style="margin-top:10px"><button class="chip" id="b-random">Probar combinación aleatoria</button><button class="chip" id="b-heart">♥ Guardar como favorita</button></div>
     <div class="note">Agua, humo o lava con colores armónicos al azar; varían la gravedad, la cantidad y forma de los LEDs y el resplandor.<br>
-    En el fondo (inicio) o en el juego:<br>
-    · <b>Toque con dos dedos</b> = de tu predeterminada pasa a <b>al azar</b>; otro toque con dos dedos vuelve a tu predeterminada. (En el juego: otra combinación.)<br>
-    · Para cambiar tu predeterminada: toca una favorita o un tema aquí, o ajusta los colores.<br>
-    · <b>Mantén dos dedos quietos</b> (medio segundo) = <b>me gusta</b>: se guarda como favorita.<br>
-    · <b>Toque con tres dedos</b> = <b>no me gusta</b>: esa combinación no vuelve a salir y cambia a otra.<br>
-    · También puedes dibujar un corazón con un dedo = me gusta.<br>
+    <b>En el inicio</b> (toques rápidos, contados por número de dedos):<br>
+    · <b>3 toques con 1 dedo</b> = aparece una bola donde tocaste; flota en el fluido y rueda con la inclinación.<br>
+    · <b>3 toques con 2 dedos</b> = la bola entra por la cámara y sale un pez. Con el pez: entra por la cámara y vuelve el anillo. (Si llevas la bola hasta la cámara inclinando el cel, también entra.)<br>
+    · <b>3 toques con 3 dedos</b> = al azar; otra vez = tu predeterminada.<br>
+    · <b>2 toques con 3 dedos</b> = la siguiente de la carpeta en la que estás (otra aleatoria, o la siguiente favorita).<br>
+    · <b>1 toque con 3 dedos</b> = no me gusta: no vuelve a salir.<br>
+    · <b>Mantén 2 dedos quietos</b> = me gusta (o dibuja un corazón).<br>
     (El doble toque queda libre para apagar la pantalla.)</div>
     <div class="note" id="cur-note" style="margin-top:8px"></div>
     <div class="row"><button class="chip" id="b-like">♥ Me gusta la del fondo</button><button class="chip" id="b-dislike">✕ No me gusta la del fondo</button></div>
@@ -171,7 +172,7 @@
   <h3>Dificultad</h3><div class="row" id="o-holes"></div>
 
   <h2>Fondo de pantalla</h2>
-  <div class="note">En el fondo no se juega (deslizar es del lanzador): <b>3 toques</b> (en la pantalla o atrás del cel) = <b>pez</b>; <b>4 toques</b> = <b>bola</b> que rueda con la inclinación del cel (sin hoyos ni puntaje). Lo mismo otra vez = vuelve a ser anillo. El pez y la bola siguen aunque cambie la combinación. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
+  <div class="note">En el fondo no se juega (deslizar es del lanzador): Los números no tienen huecos: el hoyo es la cámara. Atrás del cel: <b>3 toques</b> = bola, <b>4 toques</b> = entra por la cámara y sale el pez. El pez y la bola siguen aunque cambie la combinación. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
   <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button></div>
   <div class="sl"><span>Sensibilidad atrás</span><input id="s-tsens" type="range" min="50" max="200" step="10"><span id="v-tsens"></span></div>
 
