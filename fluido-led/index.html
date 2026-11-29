@@ -1129,7 +1129,9 @@ function showDiag() {
     '\nToques de pantalla que llegan al fondo: ' + d.touch +
     '\nAvisos de toque del lanzador: ' + d.cmd + (d.lastCmd ? ' (' + d.lastCmd + ')' : '') +
     '\nToques contados sobre la figura: ' + d.fig +
-    '\nToques atrás detectados: ' + d.back +
+    '\nVersión del fondo: ' + (d.ver ?? '?') +
+    '\nBola: ' + (d.ball || '?') + ' · Pez: ' + (d.fish || '?') +
+    '\nToques atrás detectados: ' + d.back + (d.backIgn != null ? ' (ignorados por tocar la pantalla: ' + d.backIgn + ')' : '') +
     '\nGolpe más fuerte reciente: ' + d.peak + ' m/s² (umbral ' + d.th + ')' +
     '\nLecturas del sensor por segundo: ' + d.rate +
     '\nMáximo de dedos que llegaron a la vez: ' + (d.maxPtr ?? '?') +
