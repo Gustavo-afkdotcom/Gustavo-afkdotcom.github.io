@@ -52,7 +52,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 33); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.fishOn ? "sí (" + Math.round(sim.fishGrow * 100) + " % de su tamaño)" : "no"); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 34); o.put("vib", nVib + (vibErr.isEmpty() ? "" : " (" + vibErr + ")")); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.fishOn ? "sí (" + Math.round(sim.fishGrow * 100) + " % de su tamaño)" : "no"); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -75,6 +75,21 @@ public class FluidoWallpaper extends WallpaperService {
             sim.best = savedBest = Store.prefs(FluidoWallpaper.this).getInt(GameActivity.KEY_BEST, 0);
             renderer.prepare(width, height, sim.cols, sim.rows, cfg != null && cfg.liso != 0 ? "liso" : active.led, active.off != 0, sim.offColor());
             taps.sens = active.tsens / 100f;
+        }
+        private android.os.Vibrator vib; private long lastVib; private int nVib; private String vibErr = "";
+        private void vibrate(int ms, int amp) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastVib < 45) return;
+            lastVib = now;
+            try {
+                if (vib == null) vib = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (vib == null || !vib.hasVibrator()) { vibErr = "sin vibrador"; return; }
+                android.os.VibrationEffect ef = android.os.VibrationEffect.createOneShot(ms, Math.max(1, Math.min(255, amp)));
+                if (android.os.Build.VERSION.SDK_INT >= 33)       // vibración de toque: la que el sistema permite a lo que está en pantalla
+                    vib.vibrate(ef, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH));
+                else vib.vibrate(ef, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build());
+                nVib++;
+            } catch (Exception e) { vibErr = e.getClass().getSimpleName(); }
         }
         private void toast(String t) {
             new Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(getApplicationContext(), t, android.widget.Toast.LENGTH_SHORT).show());
@@ -170,6 +185,8 @@ public class FluidoWallpaper extends WallpaperService {
             float ms = lastFrame == 0 ? 16.67f : now - lastFrame;
             lastFrame = now;
             sim.frame(ms);
+            if (sim.hapticGoal) { sim.hapticGoal = false; sim.hapticBounce = 0; vibrate(60, 255); }       // entró por la cámara
+            else if (sim.hapticBounce > 0) { int a = sim.hapticBounce; sim.hapticBounce = 0; vibrate(12, Math.max(40, a)); }   // rebote
             if (sim.best > savedBest) { savedBest = sim.best; Store.prefs(FluidoWallpaper.this).edit().putInt(GameActivity.KEY_BEST, savedBest).apply(); }
             if (now - lastDiag > 1000) { lastDiag = now; writeDiag(); }
             if (now - lastLockCheck > 300) {      // en la pantalla de bloqueo la hora va abajo (arriba la tapan las notificaciones)

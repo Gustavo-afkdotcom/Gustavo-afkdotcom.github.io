@@ -843,7 +843,7 @@ public final class Sim {
                     }
                 }
                 if (hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {           // entró por la cámara
-                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true;
+                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true; hapticGoal = true;
                     if (!fishOn && fishDue <= 0) fishDue = .9f;                     // ...y adentro hay un pez
                     else if (fishOn && fishSt == F_SWIM) { fishSt = F_FETCH; wantDeliver = hX >= 0; fT = 0; }
                     break;
