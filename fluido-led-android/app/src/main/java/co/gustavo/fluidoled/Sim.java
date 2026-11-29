@@ -368,7 +368,7 @@ public final class Sim {
         float x0 = Math.round((WW - fw * fpx) / 2 / lw) * lw;
         float y0 = Math.round((clockBottom ? WH * .86f - 7 * fpy : WH * .2f) / lh) * lh;
         float[] hl = new float[40]; int nh = 0;
-        float[] boxes = new float[400]; int nbx = 0; float cx = x0; int[] bg = new int[200];
+        float[] boxes = new float[400]; int nbx = 0; float[] segs = new float[160]; int nsg = 0; float cx = x0; int[] bg = new int[200];
         int nTxt = txt.length();
         for (int ci = 0; ci < nTxt; ci++) {
             char ch = txt.charAt(ci);
@@ -378,12 +378,20 @@ public final class Sim {
                 char k = g[r].charAt(c);
                 if (k == '1' && nbx < boxes.length - 1) { bg[nbx / 2] = ci; boxes[nbx++] = cx + (c + .5f) * fpx; boxes[nbx++] = y0 + (r + .5f) * fpy; }
                 if (k == 'H' && holeHere && nh < hl.length - 1) { hl[nh++] = cx + (c + .5f) * fpx; hl[nh++] = y0 + (r + .5f) * fpy; }
+                // diagonal de LEDs que solo se tocan por la punta (7, cola del 9, esquinas del 3...): para la bola es una rampa lisa,
+                // no una escalera con rendijas donde se encaja. Si la rendija es un hoyo, se deja tal cual.
+                if (k == '1' && r < 6 && nsg < segs.length - 4) for (int dc = -1; dc <= 1; dc += 2) {
+                    int c2 = c + dc; if (c2 < 0 || c2 >= g[r + 1].length() || g[r + 1].charAt(c2) != '1') continue;
+                    char a1 = g[r].charAt(c2), a2 = g[r + 1].charAt(c);
+                    if (a1 == '1' || a2 == '1' || a1 == 'H' || a2 == 'H') continue;
+                    segs[nsg++] = cx + (c + .5f) * fpx; segs[nsg++] = y0 + (r + .5f) * fpy; segs[nsg++] = cx + (c2 + .5f) * fpx; segs[nsg++] = y0 + (r + 1.5f) * fpy;
+                }
             }
             if (ch == ':') { colonX = cx + .5f * fpx; colonY = y0 + 4.5f * fpy; colonH = fpy * .5f; }   // punto de abajo de los dos puntos
             cx += (g[0].length() + 1) * fpx;
         }
         int gw = (int) Math.ceil(WW / ckRes) + 1, gh = (int) Math.ceil(WH / ckRes) + 1;
-        float hbx = fpx * .5f, hby = fpy * .5f;
+        float hbx = fpx * .5f, hby = fpy * .5f, rampR = Math.min(fpx, fpy) * .7f;
         float[] d = new float[gw * gh];
         float bx0 = x0 - fpx * 4, bx1 = x0 + fw * fpx + fpx * 4, by0 = y0 - fpy * 4, by1 = y0 + 7 * fpy + fpy * 4;
         for (int j = 0; j < gh; j++) for (int i = 0; i < gw; i++) {
@@ -393,6 +401,12 @@ public final class Sim {
             for (int k = 0; k < nbx; k += 2) {
                 float qx = Math.abs(x - boxes[k]) - hbx, qy = Math.abs(y - boxes[k + 1]) - hby;
                 float v = hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+                if (v < m) m = v;
+            }
+            for (int k = 0; k < nsg; k += 4) {                 // rampas de las diagonales
+                float ax = segs[k], ay = segs[k + 1], ex = segs[k + 2] - ax, ey = segs[k + 3] - ay;
+                float t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)));
+                float v = hypot(x - ax - ex * t, y - ay - ey * t) - rampR;
                 if (v < m) m = v;
             }
             d[j * gw + i] = m;
@@ -747,9 +761,11 @@ public final class Sim {
             float ax = (gx - g0x) * 2.2f, ay = (gy - g0y) * 2.2f;
             b.vx = (b.vx + ax * dt) * .993f; b.vy = (b.vy + ay * dt) * .993f;
             float sp = hypot(b.vx, b.vy); if (sp > 10) { b.vx *= 10 / sp; b.vy *= 10 / sp; }
-            b.x += b.vx * dt; b.y += b.vy * dt;
             float r = pixelR() * .75f, rest = .5f;
             float impact = 0;
+            int nsub = Math.max(1, (int) Math.ceil(sp * dt / (r * .8f)));   // pasos cortos: nunca se mete dentro de un número
+            for (int sub = 0; sub < nsub; sub++) {
+            b.x += b.vx * dt / nsub; b.y += b.vy * dt / nsub;
             if (b.x < r) { impact = Math.max(impact, Math.abs(b.vx)); b.x = r; b.vx = Math.abs(b.vx) * rest; b.vy *= .97f; } else if (b.x > WW - r) { impact = Math.max(impact, Math.abs(b.vx)); b.x = WW - r; b.vx = -Math.abs(b.vx) * rest; b.vy *= .97f; }
             if (b.y < r) { impact = Math.max(impact, Math.abs(b.vy)); b.y = r; b.vy = Math.abs(b.vy) * rest; b.vx *= .97f; } else if (b.y > WH - r) { impact = Math.max(impact, Math.abs(b.vy)); b.y = WH - r; b.vy = -Math.abs(b.vy) * rest; b.vx *= .97f; }
             if (hasStatic()) {
@@ -757,7 +773,9 @@ public final class Sim {
                     float d = sdfStatic(b.x, b.y);
                     if (d >= r) break;
                     float e = 1f, nx = sdfStatic(b.x + e, b.y) - sdfStatic(b.x - e, b.y), ny = sdfStatic(b.x, b.y + e) - sdfStatic(b.x, b.y - e);
-                    float l = hypot(nx, ny); if (l == 0) l = 1; nx /= l; ny /= l;
+                    float l = hypot(nx, ny);
+                    if (l < 1e-4f) { float vl = hypot(b.vx, b.vy); if (vl > 1e-4f) { nx = -b.vx; ny = -b.vy; l = vl; } else { nx = 0; ny = -1; l = 1; } }   // punto sin dirección clara: se devuelve
+                    nx /= l; ny /= l;
                     b.x += nx * (r - d); b.y += ny * (r - d);
                     float vn = b.vx * nx + b.vy * ny;
                     if (vn < 0) {                          // rebote suave y roce, como una bola en un laberinto
@@ -767,6 +785,7 @@ public final class Sim {
                         b.vx -= tx * .02f; b.vy -= ty * .02f;
                     }
                 }
+            }
             }
             if (impact > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (impact * 45)));   // vibración al rebotar
             for (int h = 0; h < holes.length; h += 2) {    // los hoyos: si la bola pasa por uno, cae
@@ -1173,20 +1192,6 @@ public final class Sim {
                 if (Y + X > 1) d = (float) Math.sqrt(dot2(X - .25f, Y - .75f)) - (float) (Math.sqrt(2) / 4);
                 else { float m = .5f * Math.max(X + Y, 0); d = (float) Math.sqrt(Math.min(dot2(X, Y - 1), dot2(X - m, Y - m))) * sign(X - Y); }
                 if (d < 0) overlay[id] = 3;
-            }
-        }
-        Body ab = creatureBody();
-        if (ab != null && dragBody == ab && (creature == IDLE || creature == VUELTA || creature == BALA)) {   // puntería mientras deslizas
-            float[] fv = flingVelocity(); float sp = hypot(fv[0], fv[1]);
-            if (sp > 1.2f) {
-                float x = ab.x, y = ab.y, vx = fv[0], vy = fv[1];
-                for (int k = 1; k <= 48; k++) {
-                    x += vx; y += vy;
-                    if (x < 0 || x > WW) { vx = -vx; x = Math.max(0, Math.min(WW, x)); }
-                    if (y < 0 || y > WH) { vy = -vy; y = Math.max(0, Math.min(WH, y)); }
-                    if (hasStatic() && sdfStatic(x, y) < 0) break;
-                    if (k % 4 == 0) { int lx = (int) (x / lw), ly = (int) (y / lh); if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 4; }
-                }
             }
         }
         if (dropping) { int lx = (int) (dropX / lw), ly = (int) (dropY / lh); if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 5; }
