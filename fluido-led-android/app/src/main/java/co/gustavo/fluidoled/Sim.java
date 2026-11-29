@@ -166,7 +166,7 @@ public final class Sim {
         WH = WW * Hs / W;
         if (drG != null) drawSDF();
         buildClock(true);
-        int nb = hasShapes() ? Math.max(1, Math.min(4, C.nshapes)) : 0;
+        int nb = hasShapes() ? Math.max(1, Math.min(4, C.nshapes)) : (!gameMode ? 1 : 0);   // sin figura: un cuerpo invisible para la bola y el pez
         BS = C.size / 100f * WW * .5f * (nb > 1 ? ("recipiente".equals(C.mode) ? .58f : .72f) : 1f);
         bodies = new Body[nb];
         for (int k = 0; k < nb; k++) {
@@ -255,15 +255,19 @@ public final class Sim {
         }
         return 1e9f;
     }
+    float baseShape(float lx, float ly, float s) { return ghost() ? hypot(lx, ly) - s * .6f : sdfLocal(lx, ly, s); }
     float sdfBody(Body b, float x, float y) {
+        if (ghost() && (creature == IDLE || creature == VUELTA)) return 1e9f;
         float dx = x - b.x, dy = y - b.y, c = (float) Math.cos(-b.a), s = (float) Math.sin(-b.a);
         float lx = dx * c - dy * s, ly = dx * s + dy * c;
         if (shrink > 0 && b == creatureBody()) {                                          // encogida hasta ser un píxel
             float k = scaleOf(b);
-            float ds = sdfLocal(lx / k, ly / k, BS) * k, dc = hypot(lx, ly) - BS * k;
+            float ds = baseShape(lx / k, ly / k, BS);
+            if (morph > 0) ds += (sdfFish(lx / k, ly / k, BS) - ds) * morph;           // el pez crece desde un píxel
+            ds *= k; float dc = hypot(lx, ly) - BS * k;
             return ds + (dc - ds) * Math.min(1, shrink * 1.4f);
         }
-        float d = sdfLocal(lx, ly, BS);
+        float d = baseShape(lx, ly, BS);
         if (morph > 0 && b == creatureBody()) d += (sdfFish(lx, ly, BS) - d) * morph;   // la figura se deforma en pez
         return d;
     }
@@ -276,6 +280,8 @@ public final class Sim {
         return k;
     }
     Body creatureBody() { return bodies.length > 0 && !isContainer() ? bodies[0] : null; }
+    /** Fondo sin figura: la bola y el pez aparecen igual, pero en reposo no se ve nada. */
+    boolean ghost() { return !hasShapes() && bodies.length > 0; }
     boolean isCreature(Body b) { return creature != IDLE && b == creatureBody(); }
 
     /** Pez mirando hacia +x: cuerpo ovalado que ondula y una cola que se mueve de lado a lado. */
@@ -753,12 +759,13 @@ public final class Sim {
     }
     /** Fondo de pantalla: el anillo se vuelve pez, o el pez vuelve a ser anillo. */
     void toggleFish(Body b) {
-        if (creature == PEZ) { creature = VUELTA; b.vx = b.vy = 0; flash = 1; }
+        if (creature == PEZ) { creature = ghost() ? IDLE : VUELTA; b.vx = b.vy = 0; flash = 1; }
         else if (allowFish) startFish(b);
     }
     /** El píxel vuelve a ser anillo donde esté. */
     void toRing(Body b) {
         throwsThisRound = 0;
+        if (ghost()) { creature = IDLE; shrink = 0; morph = 0; b.vx = b.vy = 0; flash = 1; return; }
         creature = VUELTA; b.vx = b.vy = 0; armed = false; rehang = false; flash = 1;
         if (shrink <= 0) shrink = 1;
     }
@@ -839,7 +846,7 @@ public final class Sim {
                     return;
                 }
                 flash = 1;
-                if (camNext == VUELTA) { b.x = b.hx0; b.y = b.hy0; creature = VUELTA; shrink = 1; morph = 0; return; }   // el pez entró: vuelve el anillo
+                if (camNext == VUELTA) { b.x = b.hx0; b.y = b.hy0; creature = ghost() ? IDLE : VUELTA; shrink = ghost() ? 0 : 1; morph = 0; return; }   // el pez entró: vuelve el anillo
                 camNext = -1; camT = 0; b.x = cx; b.y = cy;      // la bola entró: un momento adentro...
                 return;
             }

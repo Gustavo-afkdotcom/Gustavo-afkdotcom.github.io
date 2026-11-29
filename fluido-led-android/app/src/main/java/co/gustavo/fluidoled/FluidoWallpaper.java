@@ -51,7 +51,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 28); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 29); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -243,25 +243,30 @@ public class FluidoWallpaper extends WallpaperService {
         private void addTap(int f, float x, float y) {
             long now = SystemClock.uptimeMillis();
             handler.removeCallbacks(seqResolve);
-            if (seqCount > 0 && (f != seqFingers || now - seqLast > 500)) resolveTaps();
-            seqFingers = f; seqCount++; seqX = x; seqY = y; seqLast = now;
-            handler.postDelayed(seqResolve, 520);
+            if (seqCount > 0 && now - seqLast > 700) resolveTaps();
+            // la serie cuenta con el máximo de dedos: si un dedo se levantó antes en algún toque, no se corta la serie
+            if (seqCount == 0) { seqFingers = f; seqX = x; seqY = y; } else seqFingers = Math.max(seqFingers, f);
+            if (f == 1) { seqX = x; seqY = y; }
+            seqCount++; seqLast = now;
+            handler.postDelayed(seqResolve, 650);
         }
         private void resolveTaps() {
             int f = seqFingers, n = seqCount; seqCount = 0;
             if (n == 0) return;
             idleSince = 0;
-            String what = f == 1 && n >= 3 ? "bola" : f == 2 && n >= 3 ? "cámara / pez" : f >= 3 && n >= 3 ? "azar / predeterminada" : f >= 3 && n == 2 ? "siguiente" : f >= 3 ? "no me gusta" : "nada";
+            // 3 dedos los cancela HyperOS (capturas de pantalla), así que cada gesto tiene su versión con 2 dedos
+            boolean ball = f == 1 && n == 3, cam = f == 2 && n == 3, azar = (f == 2 && n >= 4) || (f >= 3 && n >= 3), next = n == 2 && f >= 2, dislike = (f >= 3 && n == 1) || (f == 1 && n >= 5);
+            String what = ball ? "bola" : cam ? "cámara / pez" : azar ? "azar / predeterminada" : next ? "siguiente" : dislike ? "no me gusta" : "nada";
             String line = f + (f == 1 ? " dedo" : " dedos") + " × " + n + " → " + what;
             gestLog.insert(0, line + "\n"); if (gestLog.length() > 400) gestLog.setLength(400);
-            if (n >= 2 || f >= 2) toast(line);            // así ves qué contó el fondo
-            if (f == 1 && n >= 3) sim.spawnBall(seqX, seqY);
-            else if (f == 2 && n >= 3) sim.cameraGesture();
-            else if (f >= 3 && n >= 3) {
-                boolean azar = Store.toggleAzar(FluidoWallpaper.this);
-                toast(azar ? "Al azar" : "Tu predeterminada");
-            } else if (f >= 3 && n == 2) nextInFolder();
-            else if (f >= 3 && active != null) {
+            if (!ball && !azar && !next && !dislike && (n >= 2 || f >= 2)) toast(line);   // si no hizo nada, muestra qué contó
+            if (ball) sim.spawnBall(seqX, seqY);
+            else if (cam) sim.cameraGesture();
+            else if (azar) {
+                boolean az = Store.toggleAzar(FluidoWallpaper.this);
+                toast(az ? "Al azar" : "Tu predeterminada");
+            } else if (next) nextInFolder();
+            else if (dislike && active != null) {
                 String label = Store.banCombo(FluidoWallpaper.this, active);
                 active = Aesthetics.random(cfg != null ? cfg : active, rnd, Store.ban(FluidoWallpaper.this)); applyPending = true;
                 toast("✕ No volverá a salir: " + label);
