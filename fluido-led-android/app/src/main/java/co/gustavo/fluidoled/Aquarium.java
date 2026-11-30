@@ -78,7 +78,7 @@ final class Aquarium {
 
     // ------------------------------------------------------------------ eventos
     /** La bola entró por la cámara: la primera vez salen dos crías; después cae una ración y un pez va por la bola. */
-    void ballInCamera() {
+    void ballInCamera(boolean shot) {
         if (fish.isEmpty() && eggs.isEmpty()) {
             float h1 = s.rnd.nextFloat() * 360, h2 = h1 + 120 + s.rnd.nextFloat() * 120;
             Fish a = newFish(s.camX(), s.camY(), h1, .85f + s.rnd.nextFloat() * .15f, 1.15f + s.rnd.nextFloat() * .15f, 1);   // curiosa y rápida
@@ -88,6 +88,7 @@ final class Aquarium {
             hidden = false;
             return;
         }
+        if (!shot) return;                                        // la soltó un pez y volvió a caer: ni comida ni otra búsqueda
         dropRation();
         fetchBall(s.hX >= 0);
     }
@@ -297,7 +298,11 @@ final class Aquarium {
                 if (Sim.hypot(mouthX - bx, mouthY - by) < Math.max(sz * .5f, s.ledW() * 1.5f)) {
                     boolean gravityBrings = fallsTo(mouthX, mouthY, s.hX, s.hY);   // ¿cae sola hasta la huella sin chocar con nada?
                     if (gravityBrings || !wantDeliver || s.hX < 0) {   // la gravedad la lleva: la suelta afuera de la cámara
-                        s.ballSt = Sim.B_FREE; s.bX = mouthX; s.bY = mouthY; s.bVX = (float) Math.cos(f.head) * .5f; s.bVY = (float) Math.sin(f.head) * .5f; s.bT = 1;
+                        boolean fromHole = s.ballSt == Sim.B_HOLE;
+                        if (fromHole) s.releaseFromCamera((float) Math.cos(f.head) * .5f, (float) Math.sin(f.head) * .5f);
+                        else { s.ballSt = Sim.B_FREE; s.bX = mouthX; s.bY = mouthY; s.bVX = (float) Math.cos(f.head) * .5f; s.bVY = (float) Math.sin(f.head) * .5f; s.bT = 1; }
+                        if (wantDeliver && gravityBrings) s.newRound();       // te la entregó: empieza un tiro nuevo
+                        wantDeliver = false;
                         f.st = SWIM; f.t = 0;
                     } else { s.ballSt = Sim.B_CARRY; f.st = CARRY; f.t = 0; }
                 }
@@ -307,6 +312,7 @@ final class Aquarium {
                 s.bX = mouthX; s.bY = mouthY;
                 if (Sim.hypot(mouthX - s.hX, mouthY - s.hY) < s.ledW() * 1.5f || f.t > 20) {
                     s.ballSt = Sim.B_FREE; s.bVX = s.bVY = 0; s.bT = 1; wantDeliver = false; f.st = SWIM; f.t = 0;
+                    s.newRound();                                         // te la dejó en la huella: empieza un tiro nuevo
                 }
                 break;
             case COURT: {                                         // nadan juntos en círculos ~20 s y dejan los huevos

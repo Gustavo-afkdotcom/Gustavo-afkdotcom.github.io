@@ -763,6 +763,15 @@ public final class Sim {
     // cada choque con los números resta 40 y cada segundo resta 10
     public float wpPts = -1; public boolean wpDone; float hitCool;
     void newRound() { wpPts = 1000; wpDone = false; }
+    float camCool;
+    /** Un pez suelta la bola afuera de la cámara (hacia donde cae), sin que vuelva a contar como que entró. */
+    void releaseFromCamera(float vx0, float vy0) {
+        float g = Math.max(.01f, hypot(gx, gy)), ux = gx / g, uy = gy / g;
+        if (g < .05f) { ux = 0; uy = 1; }
+        float d = camR() + ballR() * 2.5f + ledW();
+        bX = Math.max(1, Math.min(WW - 1, camX() + ux * d)); bY = Math.max(1, Math.min(WH - 1, camY() + uy * d));
+        bVX = vx0; bVY = vy0; ballSt = B_FREE; bT = 1; camCool = 1.2f;
+    }
     boolean ballInFluid;
     /** Salpicadura: el fluido alrededor del impacto sale hacia arriba (contra la gravedad) y hacia los lados; unas gotas saltan. */
     void splash(float x, float y, float speed, float ivx, float ivy) {
@@ -813,7 +822,7 @@ public final class Sim {
         float dt = 1f, sec = 1 / 60f, now = tClock;
         // ---- bola ----
         if (ballSt == B_LAUNCH || ballSt == B_FREE) {
-            bT += sec; hitCool -= sec;
+            bT += sec; hitCool -= sec; camCool -= sec;
             if (wpPts > 0 && !wpDone) wpPts = Math.max(0, wpPts - 10 * sec);
             float ax = gx * 1.3f, ay = gy * 1.3f;
             boolean launching = ballSt == B_LAUNCH;
@@ -866,9 +875,10 @@ public final class Sim {
                         if (vn < 0) { bVX -= 1.6f * vn * nx; bVY -= 1.6f * vn * ny; if (-vn > .8f) hapticBounce = Math.max(hapticBounce, Math.min(255, (int) (-vn * 45))); }
                     }
                 }
-                if (hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {           // entró por la cámara
-                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true; hapticGoal = true;
-                    aq.ballInCamera();                                               // la primera vez salen dos crías; después, una ración
+                if (camCool <= 0 && hypot(bX - camX(), bY - camY()) < camR() + r * .5f) {   // entró por la cámara
+                    boolean shot = !wpDone;                                          // solo cuenta un tiro tuyo (no la bola que suelta un pez)
+                    ballSt = B_HOLE; bVX = bVY = 0; flash = .5f; wpDone = true; if (shot) hapticGoal = true;
+                    aq.ballInCamera(shot);                                           // la primera vez salen dos crías; después, una ración
                     break;
                 }
             }
