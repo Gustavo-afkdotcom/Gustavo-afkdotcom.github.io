@@ -231,7 +231,13 @@ final class Aquarium {
         }
         // ración en el agua: van por ella (los que no están ocupados)
         if ((f.st == SWIM || f.st == NIBBLE) && !pellets.isEmpty()) { f.st = FOOD; f.t = 0; }
-        switch (f.st) {
+        // dedo en la pantalla: los que andan libres vienen y nadan alrededor de él
+        boolean toFinger = s.touching && (f.st == SWIM || f.st == NIBBLE);
+        if (toFinger) {
+            float a = f.t * .9f * f.pers + idx * 2.1f, rr = sz * 1.4f + s.ledW();
+            tx = s.tx0 + (float) Math.cos(a) * rr; ty = s.ty0 + (float) Math.sin(a) * rr;
+        }
+        if (!toFinger) switch (f.st) {
             case SWIM:
                 if (n > f.nextNibble && s.N > 0) {                  // mordisquea la orilla del fluido de vez en cuando
                     float best = 1e9f, sg = s.F.g < 0 ? -1 : 1;
@@ -312,7 +318,7 @@ final class Aquarium {
                 if (d < lim && d > .01f) desired += .04f * Math.signum((float) Math.sin(Math.atan2(dy, dx) - f.head));
             }
         }
-        boolean errand = f.st == FETCH || f.st == CARRY || f.st == HOME || f.st == FOOD;
+        boolean errand = toFinger || f.st == FETCH || f.st == CARRY || f.st == HOME || f.st == FOOD;
         if (f.st != OUT && !errand && s.hasStatic()) {             // esquiva la hora (con un encargo pasa por detrás)
             float ax = f.x + (float) Math.cos(f.head) * sz * 2.2f, ay = f.y + (float) Math.sin(f.head) * sz * 2.2f;
             if (s.sdfStatic(ax, ay) < sz * .8f) {
@@ -326,6 +332,7 @@ final class Aquarium {
         while (diff < -Math.PI) diff += 2 * Math.PI;
         f.head += Math.max(-.07f * f.pers, Math.min(.07f * f.pers, diff));
         float v = f.st == OUT ? spd * .7f : (Float.isNaN(tx) ? spd : spd * (f.st == COURT ? 1.2f : 1.5f));
+        if (toFinger) { float d = Sim.hypot(tx - f.x, ty - f.y); v = spd * Math.min(1.8f, .6f + d / (sz * 3)); }   // llega rápido y frena cerca
         f.x += (float) Math.cos(f.head) * v; f.y += (float) Math.sin(f.head) * v; f.v = v;
         if (f.st != OUT && f.st != HOME) { f.x = Math.max(1, Math.min(s.WW - 1, f.x)); f.y = Math.max(1, Math.min(s.WH - 1, f.y)); }
         float pr = sz * 1.1f;                                     // aparta el fluido al nadar
