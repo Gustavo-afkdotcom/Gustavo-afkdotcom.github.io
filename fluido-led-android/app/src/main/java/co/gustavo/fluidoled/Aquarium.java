@@ -19,7 +19,7 @@ final class Aquarium {
     static final long MIN = 60_000L, HOUR = 60 * MIN, DAY = 24 * HOUR;
     static final long GROW_TIME = 14 * DAY, HATCH_MIN = 48 * HOUR, HATCH_MAX = 72 * HOUR, LIFE = 60 * DAY, LAY_COOLDOWN = 4 * DAY, WELL_FED = 2 * DAY;
     static final int MAX = 6;
-    static final int OUT = 0, SWIM = 1, FOOD = 2, NIBBLE = 3, FETCH = 4, CARRY = 5, COURT = 6, HOME = 7, HIDDEN = 8;
+    static final int OUT = 0, SWIM = 1, FOOD = 2, NIBBLE = 3, FETCH = 4, CARRY = 5, COURT = 6, HOME = 7, HIDDEN = 8, PLAY = 9;
 
     static final String[] NAMES = {"Luma", "Coral", "Nilo", "Bruma", "Pixel", "Kai", "Lía", "Tizón", "Mora", "Indi", "Brisa", "Onda", "Zafiro", "Ámbar",
             "Nube", "Chispa", "Río", "Lumen", "Neón", "Duna", "Musgo", "Cobre", "Alba", "Orión", "Vela", "Jade", "Eco", "Faro", "Lago", "Nácar"};
@@ -30,11 +30,26 @@ final class Aquarium {
         float grow;                                           // 0 = cría de 5 LEDs, 1 = adulto
         float x, y, head, wag, t, v; int st = SWIM; float tx, ty, cx, cy; int partner = -1; long nextNibble;
         boolean leaving;                                      // solo se va para siempre el que cumplió sus 2 meses
+        // energía: sube con cada bolita y se gasta sola; si come seguido (días con ración) se gasta más despacio
+        float energy; long eT; int daysMask; long maskDay; float spinT, pulseT, celebT;
         int shine; long day; int today;                       // brillo: raciones comidas (máximo 4 por día cuentan)
         float patHue; int patType;                            // patrón heredado: segundo color y tipo (0 rayas, 1 puntos)
         final float[] trX = new float[14], trY = new float[14]; int trN, trI;   // estela
     }
     static final int S_SCALES = 20, S_PATTERN = 60, S_FINS = 120, S_TRAIL = 180, DAILY = 4;
+    static final float E_PER = 5, E_MAX = 40;                 // minutos de energía por bolita y tope
+    /** Constancia: fracción de los últimos 7 días en que comió al menos una ración (0..1). */
+    float constancy(Fish f) { shiftMask(f, now()); return Integer.bitCount(f.daysMask & 0x7f) / 7f; }
+    void shiftMask(Fish f, long n) {
+        long dk = n / DAY;
+        if (f.maskDay == 0) f.maskDay = dk;
+        if (dk > f.maskDay) { long k = Math.min(31, dk - f.maskDay); f.daysMask = (int) ((f.daysMask & 0xffffffffL) << k); f.maskDay = dk; }
+    }
+    /** Velocidad extra: un poco fija si come con constancia + un empujón grande que dura lo que dure la energía. */
+    float energyBoost(Fish f) { return 1 + .15f * constancy(f) + .4f * Math.min(1, f.energy / 20f); }
+    static final class Bubble { float x, y, t; }
+    final ArrayList<Bubble> bubbles = new ArrayList<>();
+    void bubbles(float x, float y, int k) { for (int i = 0; i < k; i++) { Bubble b = new Bubble(); b.x = x + (s.rnd.nextFloat() - .5f) * s.ledW() * 1.5f; b.y = y; b.t = -i * .18f; bubbles.add(b); } }
     float fin(Fish f) { return f.shine >= S_FINS ? 1.35f : 1; }
     float boost(Fish f) { return 1 + Math.min(1, f.shine / 180f) * .45f; }   // con brillo nada más rápido (nunca más lento)
     static final class Egg { float x, y, hue, sat, pers, patHue; int gen, patType, shine; long laid, hatch; }
@@ -48,12 +63,12 @@ final class Aquarium {
     long timeShift;                                           // solo para pruebas: adelantar el reloj
     float pendingRain; long rainT;
     int fluidTarget;                                          // cuánto fluido había al configurar (lo que se recupera)
-    final int[][] rgb = new int[8][3], prgb = new int[8][3];
+    final int[][] rgb = new int[8][3], prgb = new int[8][3]; final float[] halo = new float[8];
 
     Aquarium(Sim s) { this.s = s; }
     long now() { return System.currentTimeMillis() + timeShift; }
     boolean any() { return !fish.isEmpty(); }
-    boolean active() { return any() || !eggs.isEmpty() || !pellets.isEmpty(); }
+    boolean active() { return any() || !eggs.isEmpty() || !pellets.isEmpty() || !bubbles.isEmpty(); }
 
     float sMin() { return 5 * s.WW / s.cols / 2.67f; }       // 5 LEDs de largo
     float sMax() { return Math.max(sMin() * 1.2f, Math.min(s.C.size / 100f * s.WW * .5f, s.WW * .09f)); }
@@ -165,6 +180,11 @@ final class Aquarium {
             if (s.hasStatic() && s.sdfStatic(p.x, p.y) < lw * .3f) { p.x -= p.vx; p.y -= p.vy; p.vx *= -.3f; p.vy *= -.3f; }
             if (n - p.t > 15 * MIN) pellets.remove(i);
         }
+        for (int i = bubbles.size() - 1; i >= 0; i--) {          // burbujas que suben
+            Bubble b = bubbles.get(i); b.t += sec;
+            if (b.t > 0) { float g = Math.max(.01f, Sim.hypot(s.gx, s.gy)); b.x -= s.gx / g * .9f * (s.WW / 300f) + (float) Math.sin(b.t * 9) * .15f; b.y -= s.gy / g * .9f * (s.WW / 300f); }
+            if (b.t > 1.6f) bubbles.remove(i);
+        }
         // huevos que nacen
         for (int i = eggs.size() - 1; i >= 0; i--) {
             Egg e = eggs.get(i);
@@ -248,9 +268,18 @@ final class Aquarium {
 
     /** Mueve un pez; devuelve true si se fue por la cámara para siempre. */
     boolean stepFish(Fish f, int idx, long n, float sec) {
-        f.t += sec; f.wag += (hungry(f) ? .18f : .3f) * f.pers;
+        f.t += sec; f.wag += (hungry(f) ? .18f : .3f) * f.pers * (1 + Math.min(1, f.energy / 20f) * .5f);
+        if (f.eT == 0) f.eT = n;
+        if (f.energy > 0) {                                       // se gasta: rápido si fue un atracón, despacio si come seguido
+            float mins = (n - f.eT) / 60000f, half = 4 + 21 * constancy(f);
+            f.energy *= (float) Math.pow(.5, mins / half); if (f.energy < .05f) f.energy = 0;
+        }
+        f.eT = n;
+        f.pulseT = Math.max(0, f.pulseT - sec); f.spinT = Math.max(0, f.spinT - sec); f.celebT = Math.max(0, f.celebT - sec);
+        if (f.st == SWIM && f.energy > 8 && f.spinT <= 0 && s.rnd.nextInt(Math.max(60, (int) (900 - f.energy * 15))) == 0) f.spinT = 1.1f;   // pirueta
+        if (f.st == SWIM && f.energy > 15 && s.ballSt == Sim.B_FREE && s.wpDone && s.rnd.nextInt(700) == 0) { f.st = PLAY; f.t = 0; }        // juega con la bola
         float sz = size(f), mouthX = f.x + (float) Math.cos(f.head) * sz, mouthY = f.y + (float) Math.sin(f.head) * sz;
-        float scale = s.WW / 300f, spd = (.5f + .4f * f.grow) * scale * f.pers * (hungry(f) ? .6f : 1) * boost(f);
+        float scale = s.WW / 300f, spd = (.5f + .4f * f.grow) * scale * f.pers * (hungry(f) ? .6f : 1) * boost(f) * energyBoost(f);
         float tx = Float.NaN, ty = 0;
         if (f.st == HIDDEN) return false;
         if (f.st == OUT) {
@@ -294,7 +323,10 @@ final class Aquarium {
                     if (n - f.lastFed > 30 * HOUR) f.fedSince = n;   // la racha de bien alimentado empieza de nuevo
                     f.lastFed = n;
                     long dk = n / DAY; if (dk != f.day) { f.day = dk; f.today = 0; }
-                    if (f.today < DAILY) { f.today++; f.shine++; if (f.shine == S_SCALES || f.shine == S_PATTERN || f.shine == S_FINS || f.shine == S_TRAIL) s.flash = .6f; }
+                    if (f.today < DAILY) { f.today++; f.shine++; if (f.shine == S_SCALES || f.shine == S_PATTERN || f.shine == S_FINS || f.shine == S_TRAIL) s.flash = .6f; if (f.today == DAILY) f.celebT = 1.6f; }   // lleno por hoy: celebra
+                    f.energy = Math.min(E_MAX, f.energy + E_PER); f.pulseT = .6f;   // energía y destello al instante
+                    shiftMask(f, n); f.daysMask |= 1;
+                    bubbles(mouthX, mouthY, 2 + s.rnd.nextInt(2));
                 }
                 break;
             }
@@ -332,6 +364,17 @@ final class Aquarium {
                 if (f.t > 20 && idx < f.partner) { layEggs(f, p); f.st = SWIM; p.st = SWIM; f.partner = p.partner = -1; f.t = p.t = 0; }
                 break;
             }
+            case PLAY: {                                          // empuja la bola con la nariz (sin comida: no cuenta como tiro)
+                if (s.ballSt != Sim.B_FREE || f.t > 10) { f.st = SWIM; f.t = 0; break; }
+                tx = s.bX; ty = s.bY;
+                if (Sim.hypot(mouthX - s.bX, mouthY - s.bY) < Math.max(sz * .6f, s.ledW() * 1.5f)) {
+                    float k = 1.5f + f.energy / 20f;
+                    s.bVX += (float) Math.cos(f.head) * k; s.bVY += (float) Math.sin(f.head) * k - .6f;
+                    s.wpDone = true; s.camCool = .8f;
+                    f.st = SWIM; f.t = 0; f.spinT = s.rnd.nextBoolean() ? .9f : 0;
+                }
+                break;
+            }
             case HOME:
                 tx = s.camX(); ty = s.camY();
                 if (Sim.hypot(f.x - s.camX(), f.y - s.camY()) < Math.max(sz * .4f, s.ledW())) {
@@ -356,7 +399,7 @@ final class Aquarium {
                 if (d < lim && d > .01f) desired += .04f * Math.signum((float) Math.sin(Math.atan2(dy, dx) - f.head));
             }
         }
-        boolean errand = toFinger || f.st == FETCH || f.st == CARRY || f.st == HOME || f.st == FOOD;
+        boolean errand = toFinger || f.st == FETCH || f.st == CARRY || f.st == HOME || f.st == FOOD || f.st == PLAY;
         if (f.st != OUT && !errand && s.hasStatic()) {             // esquiva la hora (con un encargo pasa por detrás)
             float ax = f.x + (float) Math.cos(f.head) * sz * 2.2f, ay = f.y + (float) Math.sin(f.head) * sz * 2.2f;
             if (s.sdfStatic(ax, ay) < sz * .8f) {
@@ -368,7 +411,8 @@ final class Aquarium {
         float diff = desired - f.head;
         while (diff > Math.PI) diff -= 2 * Math.PI;
         while (diff < -Math.PI) diff += 2 * Math.PI;
-        f.head += Math.max(-.07f * f.pers, Math.min(.07f * f.pers, diff));
+        if ((f.spinT > 0 || f.celebT > 0) && Float.isNaN(tx)) f.head += .2f;      // pirueta / vuelta de celebración
+        else f.head += Math.max(-.07f * f.pers, Math.min(.07f * f.pers, diff));
         float v = f.st == OUT ? spd * .7f : (Float.isNaN(tx) ? spd : spd * (f.st == COURT ? 1.2f : 1.5f));
         if (toFinger) { float d = Sim.hypot(tx - f.x, ty - f.y); v = spd * Math.min(1.8f + Math.min(1, f.shine / 120f), .6f + d / (sz * 3)); }   // llega rápido y frena cerca
         f.x += (float) Math.cos(f.head) * v; f.y += (float) Math.sin(f.head) * v; f.v = v;
@@ -411,6 +455,9 @@ final class Aquarium {
             if (f.st == HIDDEN || (f.st == OUT && f.t < 0)) continue;
             float pale = hungry(f) ? .45f : 1;                     // con hambre se ve pálido
             float sat = f.shine >= S_SCALES ? Math.min(1, f.sat * 1.15f + .05f) : f.sat;   // escamas brillantes: color más vivo
+            float en = Math.min(1, f.energy / 20f);
+            sat = Math.min(1, sat + .15f * en);                    // con energía: más vivo
+            halo[i] = f.energy > .5f ? Math.min(.55f, .12f + .45f * Math.min(1, f.energy / E_MAX)) : 0;
             int[] c = Sim.hexRgb(Aesthetics.hsv(f.hue, sat * pale, hungry(f) ? .75f : 1));
             rgb[i][0] = c[0]; rgb[i][1] = c[1]; rgb[i][2] = c[2];
             int[] pc = Sim.hexRgb(Aesthetics.hsv(f.patHue, .9f * pale, hungry(f) ? .7f : 1));
@@ -420,7 +467,19 @@ final class Aquarium {
                 int tx = (int) (f.trX[k] / lw), ty = (int) (f.trY[k] / lh);
                 if (tx >= 0 && ty >= 0 && tx < cols && ty < rows && ov[ty * cols + tx] == 0) ov[ty * cols + tx] = (byte) (60 + i);
             }
-            float glintX = f.shine >= S_SCALES ? ((f.t * .35f + i * .37f) % 2.5f - .6f) * sz * 2.4f - sz * 1.2f : 1e9f;   // destello que recorre el cuerpo cada tanto
+            if (halo[i] > 0 || f.celebT > 0) {                   // halo suave alrededor (y chispas si celebra)
+                float hr = Math.max(lw, lh) * 1.3f;
+                int hx0 = Math.max(0, (int) ((f.x - R - hr) / lw)), hx1 = Math.min(cols - 1, (int) ((f.x + R + hr) / lw)), hy0 = Math.max(0, (int) ((f.y - R - hr) / lh)), hy1 = Math.min(rows - 1, (int) ((f.y + R + hr) / lh));
+                for (int y = hy0; y <= hy1; y++) for (int x = hx0; x <= hx1; x++) {
+                    float px = (x + .5f) * lw, py = (y + .5f) * lh, d = sdf(f, px, py);
+                    int id = y * cols + x;
+                    if (d > Math.min(lw, lh) * .2f && d < hr && ov[id] == 0) {
+                        if (f.celebT > 0 && ((x * 31 + y * 17 + (int) (f.celebT * 20)) % 7) == 0) ov[id] = (byte) (80 + i);   // chispas
+                        else if (halo[i] > 0) ov[id] = (byte) (70 + i);
+                    }
+                }
+            }
+            float glintX = f.pulseT > 0 ? (1 - f.pulseT / .6f) * sz * 2.4f - sz * 1.2f : f.shine >= S_SCALES ? ((f.t * .35f + i * .37f) % 2.5f - .6f) * sz * 2.4f - sz * 1.2f : 1e9f;   // destello que recorre el cuerpo cada tanto
             float cc = (float) Math.cos(-f.head), ss = (float) Math.sin(-f.head);
             int x0 = Math.max(0, (int) ((f.x - R) / lw)), x1 = Math.min(cols - 1, (int) ((f.x + R) / lw)), y0 = Math.max(0, (int) ((f.y - R) / lh)), y1 = Math.min(rows - 1, (int) ((f.y + R) / lh));
             for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
@@ -440,6 +499,7 @@ final class Aquarium {
             }
         }
         for (Egg e : eggs) { int x = (int) (e.x / lw), y = (int) (e.y / lh); if (x >= 0 && y >= 0 && x < cols && y < rows && ov[y * cols + x] == 0) ov[y * cols + x] = 30; }
+        for (Bubble b : bubbles) { if (b.t < 0) continue; int x = (int) (b.x / lw), y = (int) (b.y / lh); if (x >= 0 && y >= 0 && x < cols && y < rows && ov[y * cols + x] == 0) ov[y * cols + x] = 32; }
         for (Pellet p : pellets) { int x = (int) (p.x / lw), y = (int) (p.y / lh); if (x >= 0 && y >= 0 && x < cols && y < rows && ov[y * cols + x] == 0) ov[y * cols + x] = 31; }
     }
     int[] eggColor() {
@@ -454,7 +514,8 @@ final class Aquarium {
         for (Fish f : fish) b.append("F,").append(f.name.replace(",", " ")).append(',').append(f.gen).append(',').append(f.hue).append(',').append(f.sat).append(',').append(f.pers)
                 .append(',').append(f.born).append(',').append(f.lastFed).append(',').append(f.fedSince).append(',').append(f.lastLaid).append(',').append(f.lastNibble)
                 .append(',').append(f.grow).append(',').append(f.x / s.WW).append(',').append(f.y / s.WH).append(',').append(f.head).append(',').append(f.st == HIDDEN || f.st == HOME && hidden ? 1 : 0)
-                .append(',').append(f.shine).append(',').append(f.day).append(',').append(f.today).append(',').append(f.patHue).append(',').append(f.patType).append(';');
+                .append(',').append(f.shine).append(',').append(f.day).append(',').append(f.today).append(',').append(f.patHue).append(',').append(f.patType)
+                .append(',').append(f.energy).append(',').append(f.eT).append(',').append(f.daysMask).append(',').append(f.maskDay).append(';');
         for (Egg e : eggs) b.append("E,").append(e.x / s.WW).append(',').append(e.y / s.WH).append(',').append(e.hue).append(',').append(e.sat).append(',').append(e.pers)
                 .append(',').append(e.gen).append(',').append(e.laid).append(',').append(e.hatch)
                 .append(',').append(e.patHue).append(',').append(e.patType).append(',').append(e.shine).append(';');
@@ -485,6 +546,7 @@ final class Aquarium {
                     f.st = "1".equals(a[15]) ? HIDDEN : SWIM; f.growT = now(); f.nextNibble = now() + (1 + s.rnd.nextInt(4)) * MIN; f.wag = s.rnd.nextFloat() * 6;
                     if (a.length > 20) { f.shine = Integer.parseInt(a[16]); f.day = Long.parseLong(a[17]); f.today = Integer.parseInt(a[18]); f.patHue = Float.parseFloat(a[19]); f.patType = Integer.parseInt(a[20]); }
                     else { f.patHue = (f.hue + 170) % 360; f.patType = s.rnd.nextInt(2); }
+                    if (a.length > 24) { f.energy = Float.parseFloat(a[21]); f.eT = Long.parseLong(a[22]); f.daysMask = Integer.parseInt(a[23]); f.maskDay = Long.parseLong(a[24]); }
                     fish.add(f);
                 } else if (a[0].equals("E")) {
                     Egg e = new Egg();
@@ -502,7 +564,8 @@ final class Aquarium {
         String[] stN = {"saliendo", "nadando", "comiendo", "mordisqueando", "va por la bola", "lleva la bola", "cortejando", "volviendo a la cámara", "escondido"};
         for (Fish f : fish) b.append("F|").append(f.name).append('|').append(f.gen).append('|').append((n - f.born) / DAY).append('|').append(Math.round(f.grow * 100))
                 .append('|').append(Math.round(f.hue)).append('|').append(hungry(f) ? 1 : 0).append('|').append(stN[Math.max(0, Math.min(8, f.st))]).append('|').append(Math.max(0, (LIFE - (n - f.born)) / DAY))
-                .append('|').append(f.shine).append('|').append(Math.round(f.patHue)).append('|').append(f.today).append('\n');
+                .append('|').append(f.shine).append('|').append(Math.round(f.patHue)).append('|').append(f.today)
+                .append('|').append(Math.round(f.energy)).append('|').append(Math.round(constancy(f) * 7)).append('\n');
         for (Egg e : eggs) b.append("E|").append(e.gen).append('|').append(Math.max(0, (e.hatch - n) / HOUR)).append('|').append(Math.round(e.hue)).append('\n');
         return b.toString();
     }

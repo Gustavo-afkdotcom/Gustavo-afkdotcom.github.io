@@ -177,6 +177,7 @@
   <div class="note">En el fondo no se juega (deslizar es del lanzador): Los números no tienen huecos: el hoyo es la cámara. Atrás del cel: <b>3 toques</b> = bola, <b>4 toques</b> = el pez vuelve a la cámara. El pez y la bola siguen aunque cambie la combinación. En la pantalla de bloqueo la hora va abajo y al desbloquear flota hacia arriba. Con todo quieto, el fondo baja el ritmo para ahorrar batería.</div>
   <h3>Tu acuario</h3>
   <div class="note"><b>Brillo:</b> cada bolita de comida suma 1 (máximo 4 por día cada pez). Con 20 sus escamas brillan, con 60 les sale un patrón, con 120 aletas largas y con 180 una estela de luz; entre más brillo, más rápido nadan y más confían en tu dedo. <b>Entre mejor el tiro</b> (menos rebotes y más rápido a la cámara), <b>más comida</b> cae: de 2 a 12 bolitas.</div>
+  <div class="note"><b>Energía:</b> cada bolita le da al momento un destello, burbujas y 5 minutos de energía (hasta 40). Con energía brilla con un halo, nada más rápido, hace piruetas y a veces juega con la bola. Un atracón se gasta rápido; si come todos los días se gasta despacio y además queda más rápido de forma constante. Con su 4.ª bolita del día celebra con chispas: ya está lleno.</div>
   <div class="note">Los peces viven semanas: bien alimentados (una ración al día) llegan a adultos en unas 2 semanas; sin ración se ven pálidos y crecen más lento, pero no mueren. Dos adultos bien alimentados por unos días dejan huevos que nacen en 2–3 días, y cada cría hereda una mezcla del color de sus padres. Máximo 6. A los 2 meses un pez vuelve a la cámara y no regresa. Mordisquean el fluido: se recupera solo, y mucho más rápido cargando el cel.</div>
   <div id="aq-list" style="margin:8px 0 4px"></div>
   <div class="row" style="margin-top:8px"><button class="chip" id="t-noche">Más tenue de noche (10 pm – 6 am)</button></div>
@@ -1140,7 +1141,8 @@ function buildAquarium() {
       const t = document.createElement('div');
       t.innerHTML = '<b>' + a[1] + '</b> · gen. ' + a[2] + ' · ' + a[3] + (a[3] === '1' ? ' día' : ' días') + ' · tamaño ' + a[4] + ' %' + (a[6] === '1' ? ' · <span style="color:#ffb36b">con hambre</span>' : '') +
         '<br><span style="color:#8b95a1">' + a[7] + ' · le quedan ~' + a[8] + ' días</span>' +
-        (a[9] != null ? '<br><span style="color:#c9b6ff">✦ brillo ' + a[9] + ' · ' + shineStage(+a[9]) + ' · hoy ' + (a[11] || 0) + '/4</span>' : '');
+        (a[9] != null ? '<br><span style="color:#c9b6ff">✦ brillo ' + a[9] + ' · ' + shineStage(+a[9]) + ' · hoy ' + (a[11] || 0) + '/4</span>' : '') +
+        (a[12] != null ? '<br><span style="color:#7fe0c2">⚡ energía ' + a[12] + ' min · constancia ' + a[13] + '/7 días</span>' : '');
       row.appendChild(t);
     } else {
       dot.style.cssText = 'width:10px;height:10px;border-radius:50%;flex:none;margin:0 2px;background:hsl(' + a[3] + ',50%,70%)';

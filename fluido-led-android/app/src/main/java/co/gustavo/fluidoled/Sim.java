@@ -1523,6 +1523,9 @@ public final class Sim {
             else if (overlay[id] >= 40 && overlay[id] < 48) { int[] fc = aq.prgb[overlay[id] - 40]; r = fc[0]; g = fc[1]; bl = fc[2]; b = 1; }   // patrón
             else if (overlay[id] >= 50 && overlay[id] < 58) { int[] fc = aq.rgb[overlay[id] - 50]; r = Math.min(255, fc[0] + 90); g = Math.min(255, fc[1] + 90); bl = Math.min(255, fc[2] + 90); b = 1; }   // destello
             else if (overlay[id] >= 60 && overlay[id] < 68) { int[] fc = aq.rgb[overlay[id] - 60]; r = fc[0]; g = fc[1]; bl = fc[2]; b = Math.max(b, .3f); }   // estela
+            else if (overlay[id] >= 70 && overlay[id] < 78) { int[] fc = aq.rgb[overlay[id] - 70]; r = fc[0]; g = fc[1]; bl = fc[2]; b = Math.max(b, aq.halo[overlay[id] - 70]); }   // halo de energía
+            else if (overlay[id] >= 80 && overlay[id] < 88) { int[] fc = aq.rgb[overlay[id] - 80]; r = Math.min(255, fc[0] + 120); g = Math.min(255, fc[1] + 120); bl = Math.min(255, fc[2] + 120); b = 1; }   // chispas
+            else if (overlay[id] == 32) { r = 190; g = 225; bl = 255; b = Math.max(b, .55f); }   // burbuja
             else if (overlay[id] == 30) { int[] ec = aq.eggColor(); r = ec[0]; g = ec[1]; bl = ec[2]; b = Math.max(b, .55f + .3f * (float) Math.sin(tClock * 2)); }   // huevos
             else if (overlay[id] == 31) { r = 255; g = 190; bl = 120; b = Math.max(b, .9f); }   // ración
             else if (overlay[id] == 9) { r = SC[0]; g = SC[1]; bl = SC[2]; b = 1; }          // bola
