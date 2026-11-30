@@ -29,19 +29,25 @@ final class Aquarium {
         long born, lastFed, fedSince, lastLaid, lastNibble, growT;
         float grow;                                           // 0 = cría de 5 LEDs, 1 = adulto
         float x, y, head, wag, t, v; int st = SWIM; float tx, ty, cx, cy; int partner = -1; long nextNibble;
+        int shine; long day; int today;                       // brillo: raciones comidas (máximo 4 por día cuentan)
+        float patHue; int patType;                            // patrón heredado: segundo color y tipo (0 rayas, 1 puntos)
+        final float[] trX = new float[14], trY = new float[14]; int trN, trI;   // estela
     }
-    static final class Egg { float x, y, hue, sat, pers; int gen; long laid, hatch; }
+    static final int S_SCALES = 20, S_PATTERN = 60, S_FINS = 120, S_TRAIL = 180, DAILY = 4;
+    float fin(Fish f) { return f.shine >= S_FINS ? 1.35f : 1; }
+    float boost(Fish f) { return 1 + Math.min(1, f.shine / 180f) * .45f; }   // con brillo nada más rápido (nunca más lento)
+    static final class Egg { float x, y, hue, sat, pers, patHue; int gen, patType, shine; long laid, hatch; }
     static final class Pellet { float x, y, vx, vy; long t; }
 
     final Sim s;
     final ArrayList<Fish> fish = new ArrayList<>();
     final ArrayList<Egg> eggs = new ArrayList<>();
     final ArrayList<Pellet> pellets = new ArrayList<>();
-    boolean hidden, wantDeliver;
+    boolean hidden, wantDeliver; int lastRation;
     long timeShift;                                           // solo para pruebas: adelantar el reloj
     float pendingRain; long rainT;
     int fluidTarget;                                          // cuánto fluido había al configurar (lo que se recupera)
-    final int[][] rgb = new int[8][3];
+    final int[][] rgb = new int[8][3], prgb = new int[8][3];
 
     Aquarium(Sim s) { this.s = s; }
     long now() { return System.currentTimeMillis() + timeShift; }
@@ -58,6 +64,7 @@ final class Aquarium {
         f.name = pickName(); f.gen = gen; f.hue = (hue % 360 + 360) % 360; f.sat = Math.max(.55f, Math.min(1, sat)); f.pers = Math.max(.75f, Math.min(1.3f, pers));
         long n = now(); f.born = n; f.lastFed = n; f.fedSince = n; f.lastLaid = n; f.growT = n; f.nextNibble = n + (3 + s.rnd.nextInt(4)) * MIN;
         f.x = x; f.y = y; f.head = (float) (Math.PI / 2 + (s.rnd.nextFloat() - .5f) * .7f); f.st = OUT; f.t = 0; f.wag = s.rnd.nextFloat() * 6;
+        f.patHue = (f.hue + 150 + s.rnd.nextFloat() * 60) % 360; f.patType = s.rnd.nextInt(2);
         return f;
     }
     String pickName() {
@@ -84,8 +91,12 @@ final class Aquarium {
         dropRation();
         fetchBall(s.hX >= 0);
     }
+    /** La ración depende del tiro: menos rebotes y más rápido = más comida (de 2 a 12 bolitas). */
     void dropRation() {
-        for (int k = 0; k < 4 + fish.size(); k++) {
+        float q = s.wpPts < 0 ? .5f : Math.max(0, Math.min(1, s.wpPts / 1000f));
+        int count = 2 + Math.round(q * q * 10);
+        lastRation = count;
+        for (int k = 0; k < count; k++) {
             Pellet p = new Pellet();
             p.x = s.camX() + (s.rnd.nextFloat() - .5f) * s.ledW() * 2; p.y = s.camY() + s.ledW();
             p.vx = (s.rnd.nextFloat() - .5f) * .8f; p.vy = .3f + s.rnd.nextFloat() * .5f; p.t = now();
@@ -149,6 +160,7 @@ final class Aquarium {
             Egg e = eggs.get(i);
             if (n >= e.hatch && fish.size() < MAX) {
                 Fish f = newFish(e.x, e.y, e.hue, e.sat, e.pers, e.gen);
+                f.patHue = (e.patHue % 360 + 360) % 360; f.patType = e.patType; f.shine = e.shine;
                 f.st = SWIM; f.head = (float) (-Math.PI / 2 + (s.rnd.nextFloat() - .5f)); s.flash = .4f;
                 fish.add(f); eggs.remove(i);
             }
@@ -196,7 +208,8 @@ final class Aquarium {
     }
     void layEggs(Fish a, Fish b) {
         long n = now();
-        int count = Math.min(MAX - fish.size() - eggs.size(), 1 + s.rnd.nextInt(2));
+        int extra = a.shine >= S_FINS && b.shine >= S_FINS ? 1 : 0;      // padres con mucho brillo dejan más huevos
+        int count = Math.min(MAX - fish.size() - eggs.size(), 1 + s.rnd.nextInt(2) + extra);
         float g = Math.max(.01f, Sim.hypot(s.gx, s.gy)), ux = s.gx / g, uy = s.gy / g;
         for (int k = 0; k < count; k++) {
             Egg e = new Egg();
@@ -213,6 +226,11 @@ final class Aquarium {
             e.sat = a.sat + (b.sat - a.sat) * w + (s.rnd.nextFloat() - .5f) * .15f;
             e.pers = a.pers + (b.pers - a.pers) * s.rnd.nextFloat() + (s.rnd.nextFloat() - .5f) * .1f;
             e.gen = Math.max(a.gen, b.gen) + 1;
+            Fish pp = s.rnd.nextBoolean() ? a : b;                       // patrón de uno de los padres
+            e.patHue = pp.patHue + (s.rnd.nextFloat() - .5f) * 30; e.patType = pp.patType;
+            float rare = Math.min(1, (a.shine + b.shine) / 360f) * .35f;   // padres muy brillantes: más chance de algo raro
+            if (s.rnd.nextFloat() < rare) { e.hue = s.rnd.nextFloat() * 360; e.patType = s.rnd.nextInt(2); e.patHue = (e.hue + 180) % 360; }
+            e.shine = Math.round((a.shine + b.shine) / 2f * .2f);         // arrancan con un poco del brillo de sus padres
             eggs.add(e);
         }
         a.lastLaid = b.lastLaid = n; s.flash = .5f;
@@ -222,7 +240,7 @@ final class Aquarium {
     boolean stepFish(Fish f, int idx, long n, float sec) {
         f.t += sec; f.wag += (hungry(f) ? .18f : .3f) * f.pers;
         float sz = size(f), mouthX = f.x + (float) Math.cos(f.head) * sz, mouthY = f.y + (float) Math.sin(f.head) * sz;
-        float scale = s.WW / 300f, spd = (.5f + .4f * f.grow) * scale * f.pers * (hungry(f) ? .6f : 1);
+        float scale = s.WW / 300f, spd = (.5f + .4f * f.grow) * scale * f.pers * (hungry(f) ? .6f : 1) * boost(f);
         float tx = Float.NaN, ty = 0;
         if (f.st == HIDDEN) return false;
         if (f.st == OUT) {
@@ -234,7 +252,8 @@ final class Aquarium {
         // dedo en la pantalla: los que andan libres vienen y nadan alrededor de él
         boolean toFinger = s.touching && (f.st == SWIM || f.st == NIBBLE);
         if (toFinger) {
-            float a = f.t * .9f * f.pers + idx * 2.1f, rr = sz * 1.4f + s.ledW();
+            float trust = Math.min(1, f.shine / 120f);                   // confianza: entre más ha comido, más cerca nada
+            float a = f.t * .9f * f.pers + idx * 2.1f, rr = sz * (1.4f - .5f * trust) + s.ledW();
             tx = s.tx0 + (float) Math.cos(a) * rr; ty = s.ty0 + (float) Math.sin(a) * rr;
         }
         if (!toFinger) switch (f.st) {
@@ -264,6 +283,8 @@ final class Aquarium {
                     pellets.remove(best);
                     if (n - f.lastFed > 30 * HOUR) f.fedSince = n;   // la racha de bien alimentado empieza de nuevo
                     f.lastFed = n;
+                    long dk = n / DAY; if (dk != f.day) { f.day = dk; f.today = 0; }
+                    if (f.today < DAILY) { f.today++; f.shine++; if (f.shine == S_SCALES || f.shine == S_PATTERN || f.shine == S_FINS || f.shine == S_TRAIL) s.flash = .6f; }
                 }
                 break;
             }
@@ -332,8 +353,9 @@ final class Aquarium {
         while (diff < -Math.PI) diff += 2 * Math.PI;
         f.head += Math.max(-.07f * f.pers, Math.min(.07f * f.pers, diff));
         float v = f.st == OUT ? spd * .7f : (Float.isNaN(tx) ? spd : spd * (f.st == COURT ? 1.2f : 1.5f));
-        if (toFinger) { float d = Sim.hypot(tx - f.x, ty - f.y); v = spd * Math.min(1.8f, .6f + d / (sz * 3)); }   // llega rápido y frena cerca
+        if (toFinger) { float d = Sim.hypot(tx - f.x, ty - f.y); v = spd * Math.min(1.8f + Math.min(1, f.shine / 120f), .6f + d / (sz * 3)); }   // llega rápido y frena cerca
         f.x += (float) Math.cos(f.head) * v; f.y += (float) Math.sin(f.head) * v; f.v = v;
+        if (f.shine >= S_TRAIL && ((int) (f.t * 60)) % 3 == 0) { float bx = f.x - (float) Math.cos(f.head) * sz * 1.6f, by = f.y - (float) Math.sin(f.head) * sz * 1.6f; f.trX[f.trI] = bx; f.trY[f.trI] = by; f.trI = (f.trI + 1) % f.trX.length; f.trN = Math.min(f.trN + 1, f.trX.length); }
         if (f.st != OUT && f.st != HOME) { f.x = Math.max(1, Math.min(s.WW - 1, f.x)); f.y = Math.max(1, Math.min(s.WH - 1, f.y)); }
         float pr = sz * 1.1f;                                     // aparta el fluido al nadar
         for (int i = 0; i < s.N; i++) { float dx = s.px[i] - f.x, dy = s.py[i] - f.y, d2 = dx * dx + dy * dy; if (d2 < pr * pr && d2 > 1e-4f) { float d = (float) Math.sqrt(d2), k = (1 - d / pr) * .35f; s.vx[i] += dx / d * k; s.vy[i] += dy / d * k; } }
@@ -341,19 +363,27 @@ final class Aquarium {
     }
 
     // ------------------------------------------------------------------ forma y dibujo
-    static float sdfFish(float x, float y, float sz, float wag) {
-        float yb = y - .12f * sz * (float) Math.sin(wag - x / sz * 1.3f) * (x < 0 ? 1f : .35f);
+    static float sdfFish(float x, float y, float sz, float wag) { return sdfFish(x, y, sz, wag, 1); }
+    /** fin > 1: aletas y cola más largas y más onduladas (el cuerpo no engorda). */
+    static float sdfFish(float x, float y, float sz, float wag, float fin) {
+        float yb = y - .12f * sz * fin * (float) Math.sin(wag - x / sz * 1.3f) * (x < 0 ? 1f : .35f);
         float a = sz, bb = .58f * sz;
         float dBody = (Sim.hypot(x / a, yb / bb) - 1) * Math.min(a, bb);
-        float jx = -.82f * sz, phi = .6f * (float) Math.sin(wag);
+        float jx = -.82f * sz, phi = .6f * fin * (float) Math.sin(wag);
         float tx0 = x - jx, c = (float) Math.cos(-phi), sn = (float) Math.sin(-phi);
-        float tx = tx0 * c - yb * sn, ty = tx0 * sn + yb * c, lt = .85f * sz;
-        float dTail = Math.max(Math.max(Math.abs(ty) - (-tx) * (.6f * sz / lt), tx), -tx - lt) * .8f;
-        return Math.min(dBody, dTail);
+        float tx = tx0 * c - yb * sn, ty = tx0 * sn + yb * c, lt = .85f * sz * fin;
+        float dTail = Math.max(Math.max(Math.abs(ty) - (-tx) * (.6f * sz * (float) Math.sqrt(fin) / lt), tx), -tx - lt) * .8f;
+        float d = Math.min(dBody, dTail);
+        if (fin > 1) {                                          // aleta de arriba
+            float fx = x + .1f * sz, fy = -yb - .45f * sz;
+            float dFin = Math.max(Math.max(-fy, fy - .38f * sz * fin + Math.abs(fx) * .9f), Math.abs(fx) - .35f * sz) * .8f;
+            d = Math.min(d, dFin);
+        }
+        return d;
     }
     float sdf(Fish f, float x, float y) {
         float c = (float) Math.cos(-f.head), sn = (float) Math.sin(-f.head), dx = x - f.x, dy = y - f.y;
-        return sdfFish(dx * c - dy * sn, dx * sn + dy * c, size(f), f.wag);
+        return sdfFish(dx * c - dy * sn, dx * sn + dy * c, size(f), f.wag, fin(f));
     }
     boolean solid(Fish f) { return f.st != HIDDEN && f.st != OUT && !(f.st == HOME && Sim.hypot(f.x - s.camX(), f.y - s.camY()) < size(f) * 2); }
 
@@ -363,13 +393,33 @@ final class Aquarium {
             Fish f = fish.get(i);
             if (f.st == HIDDEN || (f.st == OUT && f.t < 0)) continue;
             float pale = hungry(f) ? .45f : 1;                     // con hambre se ve pálido
-            int[] c = Sim.hexRgb(Aesthetics.hsv(f.hue, f.sat * pale, hungry(f) ? .75f : 1));
+            float sat = f.shine >= S_SCALES ? Math.min(1, f.sat * 1.15f + .05f) : f.sat;   // escamas brillantes: color más vivo
+            int[] c = Sim.hexRgb(Aesthetics.hsv(f.hue, sat * pale, hungry(f) ? .75f : 1));
             rgb[i][0] = c[0]; rgb[i][1] = c[1]; rgb[i][2] = c[2];
-            float sz = size(f), R = sz * 2.1f;
+            int[] pc = Sim.hexRgb(Aesthetics.hsv(f.patHue, .9f * pale, hungry(f) ? .7f : 1));
+            prgb[i][0] = pc[0]; prgb[i][1] = pc[1]; prgb[i][2] = pc[2];
+            float sz = size(f), R = sz * 2.1f * fin(f);
+            if (f.shine >= S_TRAIL) for (int k = 0; k < f.trN; k++) {       // estela de luz
+                int tx = (int) (f.trX[k] / lw), ty = (int) (f.trY[k] / lh);
+                if (tx >= 0 && ty >= 0 && tx < cols && ty < rows && ov[ty * cols + tx] == 0) ov[ty * cols + tx] = (byte) (60 + i);
+            }
+            float glintX = f.shine >= S_SCALES ? ((f.t * .35f + i * .37f) % 2.5f - .6f) * sz * 2.4f - sz * 1.2f : 1e9f;   // destello que recorre el cuerpo cada tanto
+            float cc = (float) Math.cos(-f.head), ss = (float) Math.sin(-f.head);
             int x0 = Math.max(0, (int) ((f.x - R) / lw)), x1 = Math.min(cols - 1, (int) ((f.x + R) / lw)), y0 = Math.max(0, (int) ((f.y - R) / lh)), y1 = Math.min(rows - 1, (int) ((f.y + R) / lh));
             for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
                 float px = (x + .5f) * lw, py = (y + .5f) * lh;
-                if (sdf(f, px, py) < Math.min(lw, lh) * .2f) { int id = y * cols + x; if (ov[id] == 0 && !(s.clockShown() && !s.clockAnim && s.sdfClock(px, py) < 0)) ov[id] = (byte) (20 + i); }
+                if (sdf(f, px, py) < Math.min(lw, lh) * .2f) {
+                    int id = y * cols + x; if (ov[id] != 0 || (s.clockShown() && !s.clockAnim && s.sdfClock(px, py) < 0)) continue;
+                    float dx = px - f.x, dy = py - f.y, lx = dx * cc - dy * ss, ly = dx * ss + dy * cc;
+                    byte code = (byte) (20 + i);
+                    if (f.shine >= S_PATTERN && lx > -.8f * sz && lx < .75f * sz) {   // patrón en el cuerpo
+                        boolean on = f.patType == 0 ? ((int) Math.floor((lx / sz + 2) * 3.2f)) % 2 == 0
+                                                    : ((((x * 7 + y * 13 + i * 5)) % 5) == 0 && Math.abs(ly) < .4f * sz);
+                        if (on) code = (byte) (40 + i);
+                    }
+                    if (Math.abs(lx - glintX) < Math.max(lw, lh) * .8f) code = (byte) (50 + i);
+                    ov[id] = code;
+                }
             }
         }
         for (Egg e : eggs) { int x = (int) (e.x / lw), y = (int) (e.y / lh); if (x >= 0 && y >= 0 && x < cols && y < rows && ov[y * cols + x] == 0) ov[y * cols + x] = 30; }
@@ -386,9 +436,11 @@ final class Aquarium {
         StringBuilder b = new StringBuilder("v2;").append(hidden ? 1 : 0).append(';').append(fluidTarget).append(';');
         for (Fish f : fish) b.append("F,").append(f.name.replace(",", " ")).append(',').append(f.gen).append(',').append(f.hue).append(',').append(f.sat).append(',').append(f.pers)
                 .append(',').append(f.born).append(',').append(f.lastFed).append(',').append(f.fedSince).append(',').append(f.lastLaid).append(',').append(f.lastNibble)
-                .append(',').append(f.grow).append(',').append(f.x / s.WW).append(',').append(f.y / s.WH).append(',').append(f.head).append(',').append(f.st == HIDDEN || f.st == HOME && hidden ? 1 : 0).append(';');
+                .append(',').append(f.grow).append(',').append(f.x / s.WW).append(',').append(f.y / s.WH).append(',').append(f.head).append(',').append(f.st == HIDDEN || f.st == HOME && hidden ? 1 : 0)
+                .append(',').append(f.shine).append(',').append(f.day).append(',').append(f.today).append(',').append(f.patHue).append(',').append(f.patType).append(';');
         for (Egg e : eggs) b.append("E,").append(e.x / s.WW).append(',').append(e.y / s.WH).append(',').append(e.hue).append(',').append(e.sat).append(',').append(e.pers)
-                .append(',').append(e.gen).append(',').append(e.laid).append(',').append(e.hatch).append(';');
+                .append(',').append(e.gen).append(',').append(e.laid).append(',').append(e.hatch)
+                .append(',').append(e.patHue).append(',').append(e.patType).append(',').append(e.shine).append(';');
         return b.toString();
     }
     void load(String st) {
@@ -414,11 +466,14 @@ final class Aquarium {
                     f.born = Long.parseLong(a[6]); f.lastFed = Long.parseLong(a[7]); f.fedSince = Long.parseLong(a[8]); f.lastLaid = Long.parseLong(a[9]); f.lastNibble = Long.parseLong(a[10]);
                     f.grow = Float.parseFloat(a[11]); f.x = Float.parseFloat(a[12]) * s.WW; f.y = Float.parseFloat(a[13]) * s.WH; f.head = Float.parseFloat(a[14]);
                     f.st = "1".equals(a[15]) ? HIDDEN : SWIM; f.growT = now(); f.nextNibble = now() + (1 + s.rnd.nextInt(4)) * MIN; f.wag = s.rnd.nextFloat() * 6;
+                    if (a.length > 20) { f.shine = Integer.parseInt(a[16]); f.day = Long.parseLong(a[17]); f.today = Integer.parseInt(a[18]); f.patHue = Float.parseFloat(a[19]); f.patType = Integer.parseInt(a[20]); }
+                    else { f.patHue = (f.hue + 170) % 360; f.patType = s.rnd.nextInt(2); }
                     fish.add(f);
                 } else if (a[0].equals("E")) {
                     Egg e = new Egg();
                     e.x = Float.parseFloat(a[1]) * s.WW; e.y = Float.parseFloat(a[2]) * s.WH; e.hue = Float.parseFloat(a[3]); e.sat = Float.parseFloat(a[4]); e.pers = Float.parseFloat(a[5]);
                     e.gen = Integer.parseInt(a[6]); e.laid = Long.parseLong(a[7]); e.hatch = Long.parseLong(a[8]);
+                    if (a.length > 11) { e.patHue = Float.parseFloat(a[9]); e.patType = Integer.parseInt(a[10]); e.shine = Integer.parseInt(a[11]); } else e.patHue = (e.hue + 170) % 360;
                     eggs.add(e);
                 }
             }
@@ -429,7 +484,8 @@ final class Aquarium {
         long n = now(); StringBuilder b = new StringBuilder();
         String[] stN = {"saliendo", "nadando", "comiendo", "mordisqueando", "va por la bola", "lleva la bola", "cortejando", "volviendo a la cámara", "escondido"};
         for (Fish f : fish) b.append("F|").append(f.name).append('|').append(f.gen).append('|').append((n - f.born) / DAY).append('|').append(Math.round(f.grow * 100))
-                .append('|').append(Math.round(f.hue)).append('|').append(hungry(f) ? 1 : 0).append('|').append(stN[Math.max(0, Math.min(8, f.st))]).append('|').append(Math.max(0, (LIFE - (n - f.born)) / DAY)).append('\n');
+                .append('|').append(Math.round(f.hue)).append('|').append(hungry(f) ? 1 : 0).append('|').append(stN[Math.max(0, Math.min(8, f.st))]).append('|').append(Math.max(0, (LIFE - (n - f.born)) / DAY))
+                .append('|').append(f.shine).append('|').append(Math.round(f.patHue)).append('|').append(f.today).append('\n');
         for (Egg e : eggs) b.append("E|").append(e.gen).append('|').append(Math.max(0, (e.hatch - n) / HOUR)).append('|').append(Math.round(e.hue)).append('\n');
         return b.toString();
     }
