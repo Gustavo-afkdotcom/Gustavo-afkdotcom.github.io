@@ -29,6 +29,7 @@ final class Aquarium {
         long born, lastFed, fedSince, lastLaid, lastNibble, growT;
         float grow;                                           // 0 = cría de 5 LEDs, 1 = adulto
         float x, y, head, wag, t, v; int st = SWIM; float tx, ty, cx, cy; int partner = -1; long nextNibble;
+        boolean leaving;                                      // solo se va para siempre el que cumplió sus 2 meses
         int shine; long day; int today;                       // brillo: raciones comidas (máximo 4 por día cuentan)
         float patHue; int patType;                            // patrón heredado: segundo color y tipo (0 rayas, 1 puntos)
         final float[] trX = new float[14], trY = new float[14]; int trN, trI;   // estela
@@ -132,6 +133,13 @@ final class Aquarium {
         else wantFetch = true;                                    // ninguno libre ahora: el primero que quede libre va
     }
     /** Dos dedos x3: los peces se esconden en la cámara, o vuelven a salir. */
+    /** Una sola vez, tras el arreglo: si quedó un pez solo y sin huevos, le llega un compañero desde la cámara. */
+    boolean rescueCompanion() {
+        if (fish.size() != 1 || !eggs.isEmpty()) return false;
+        Fish a = fish.get(0);
+        Fish b = newFish(s.camX(), s.camY(), a.hue + 120 + s.rnd.nextFloat() * 120, .85f, a.pers > 1 ? .85f : 1.15f, a.gen);
+        fish.add(b); return true;
+    }
     void toggleHidden() {
         if (fish.isEmpty()) return;
         hidden = !hidden;
@@ -139,6 +147,7 @@ final class Aquarium {
         for (Fish f : fish) {
             if (hidden) { if (f.st != HIDDEN) { if (f.st == CARRY) dropBall(f); f.st = HOME; f.t = 0; } }
             else if (f.st == HIDDEN) { f.x = s.camX(); f.y = s.camY(); f.st = OUT; f.t = d; d -= .9f; f.head = (float) (Math.PI / 2 + (s.rnd.nextFloat() - .5f) * .7f); }
+            else if (f.st == HOME && !f.leaving) { f.st = SWIM; f.t = 0; }   // iba a esconderse: se devuelve
         }
     }
     void dropBall(Fish f) { if (s.ballSt == Sim.B_CARRY) { s.ballSt = Sim.B_FREE; s.bVX = s.bVY = 0; } }
@@ -188,7 +197,7 @@ final class Aquarium {
             fed = Math.min(fed, dt); f.growT = n;
             float slow = n - f.lastNibble < 6 * HOUR ? .45f : .25f;          // sin ración crece despacio (algo más si mordisquea fluido)
             f.grow = Math.min(1, f.grow + (fed + (dt - fed) * slow) / (float) GROW_TIME);
-            if (n - f.born > LIFE && f.st != HOME && f.st != HIDDEN && f.st != OUT) { if (f.st == CARRY) dropBall(f); f.st = HOME; f.t = 0; }   // se despide
+            if (n - f.born > LIFE && !f.leaving && f.st != HIDDEN && f.st != OUT) { if (f.st == CARRY) dropBall(f); f.st = HOME; f.t = 0; f.leaving = true; }   // se despide
             if (stepFish(f, i, n, sec)) fish.remove(i);
         }
         if (fish.isEmpty()) hidden = false;
@@ -327,8 +336,10 @@ final class Aquarium {
                 tx = s.camX(); ty = s.camY();
                 if (Sim.hypot(f.x - s.camX(), f.y - s.camY()) < Math.max(sz * .4f, s.ledW())) {
                     s.flash = .4f;
-                    if (hidden && n - f.born <= LIFE) { f.st = HIDDEN; return false; }
-                    return true;                                  // se fue
+                    if (f.leaving) return true;                   // cumplió su vida: se fue
+                    if (hidden) { f.st = HIDDEN; return false; }  // escondido en la cámara
+                    f.st = OUT; f.t = 0; f.head = (float) (Math.PI / 2 + (s.rnd.nextFloat() - .5f) * .7f);   // ya no hay que esconderse: vuelve a salir
+                    return false;
                 }
                 break;
         }
