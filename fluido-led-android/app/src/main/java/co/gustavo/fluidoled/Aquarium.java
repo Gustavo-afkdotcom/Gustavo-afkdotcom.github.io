@@ -96,11 +96,28 @@ final class Aquarium {
         for (Fish f : fish) if (f.st == SWIM || f.st == NIBBLE || f.st == FOOD) return f;
         return null;
     }
+    boolean wantFetch;
+    /** Recorre la caída desde (x,y) en la dirección de la gravedad: true si llega a la altura de la huella cerca de ella sin chocar con la hora. */
+    boolean fallsTo(float x, float y, float hx, float hy) {
+        if (hx < 0) return true;
+        float g = Sim.hypot(s.gx, s.gy); if (g < .05f) return false;
+        float ux = s.gx / g, uy = s.gy / g, target = (hx - x) * ux + (hy - y) * uy, r = s.ballR();
+        if (target <= 0) return false;
+        for (float d = 0; d < target; d += 1.5f) {
+            float px = x + ux * d, py = y + uy * d;
+            if (px < 0 || py < 0 || px > s.WW || py > s.WH) return false;
+            if (s.hasStatic() && s.sdfStatic(px, py) < r * 1.2f) return false;
+        }
+        float ex = x + ux * target, ey = y + uy * target;
+        return Sim.hypot(ex - hx, ey - hy) < s.ledW() * 3;
+    }
     void fetchBall(boolean deliver) {
-        if (hidden) return;
-        for (Fish f : fish) if (f.st == FETCH || f.st == CARRY) { wantDeliver |= deliver; return; }
+        if (hidden) toggleHidden();                               // si estaban escondidos, salen a buscarla
+        wantDeliver |= deliver;
+        for (Fish f : fish) if (f.st == FETCH || f.st == CARRY) return;
         Fish f = leader();
-        if (f != null) { f.st = FETCH; f.t = 0; wantDeliver = deliver; }
+        if (f != null) { f.st = FETCH; f.t = 0; wantFetch = false; }
+        else wantFetch = true;                                    // ninguno libre ahora: el primero que quede libre va
     }
     /** Dos dedos x3: los peces se esconden en la cámara, o vuelven a salir. */
     void toggleHidden() {
@@ -148,6 +165,8 @@ final class Aquarium {
         // cortejo: dos adultos bien alimentados
         if (fish.size() >= 2 && fish.size() + eggs.size() < MAX && !hidden && s.rnd.nextInt(300) == 0) tryCourt(n);
 
+        if (wantFetch && (s.ballSt == Sim.B_HOLE || s.ballSt == Sim.B_FREE)) { Fish f = leader(); if (f != null) { f.st = FETCH; f.t = 0; wantFetch = false; } }
+        else if (s.ballSt != Sim.B_HOLE && s.ballSt != Sim.B_FREE) wantFetch = false;
         for (int i = fish.size() - 1; i >= 0; i--) {
             Fish f = fish.get(i);
             // crece con el tiempo real: rápido si comió una ración en las últimas 24 h
@@ -243,14 +262,13 @@ final class Aquarium {
                 break;
             }
             case FETCH:
+                if (f.t > 25) { f.st = SWIM; f.t = 0; wantFetch = true; break; }
                 if (s.ballSt == Sim.B_HOLE) { tx = s.camX(); ty = s.camY() + sz * .3f; }
                 else if (s.ballSt == Sim.B_FREE || s.ballSt == Sim.B_LAUNCH) { tx = s.bX; ty = s.bY; }
                 else { f.st = SWIM; break; }
                 float bx = s.ballSt == Sim.B_HOLE ? s.camX() : s.bX, by = s.ballSt == Sim.B_HOLE ? s.camY() : s.bY;
                 if (Sim.hypot(mouthX - bx, mouthY - by) < Math.max(sz * .5f, s.ledW() * 1.5f)) {
-                    boolean fromHole = s.ballSt == Sim.B_HOLE;
-                    float gl = Sim.hypot(s.gx, s.gy), dx = s.hX - s.camX(), dy = s.hY - s.camY(), dl = Sim.hypot(dx, dy);
-                    boolean gravityBrings = fromHole && gl > .05f && dl > 1 && (s.gx * dx + s.gy * dy) / (gl * dl) > .8f;
+                    boolean gravityBrings = fallsTo(mouthX, mouthY, s.hX, s.hY);   // ¿cae sola hasta la huella sin chocar con nada?
                     if (gravityBrings || !wantDeliver || s.hX < 0) {   // la gravedad la lleva: la suelta afuera de la cámara
                         s.ballSt = Sim.B_FREE; s.bX = mouthX; s.bY = mouthY; s.bVX = (float) Math.cos(f.head) * .5f; s.bVY = (float) Math.sin(f.head) * .5f; s.bT = 1;
                         f.st = SWIM; f.t = 0;
@@ -294,7 +312,8 @@ final class Aquarium {
                 if (d < lim && d > .01f) desired += .04f * Math.signum((float) Math.sin(Math.atan2(dy, dx) - f.head));
             }
         }
-        if (f.st != OUT && s.hasStatic()) {                        // esquiva la hora
+        boolean errand = f.st == FETCH || f.st == CARRY || f.st == HOME || f.st == FOOD;
+        if (f.st != OUT && !errand && s.hasStatic()) {             // esquiva la hora (con un encargo pasa por detrás)
             float ax = f.x + (float) Math.cos(f.head) * sz * 2.2f, ay = f.y + (float) Math.sin(f.head) * sz * 2.2f;
             if (s.sdfStatic(ax, ay) < sz * .8f) {
                 float l = s.sdfStatic(f.x + (float) Math.cos(f.head - .8f) * sz * 2.2f, f.y + (float) Math.sin(f.head - .8f) * sz * 2.2f);

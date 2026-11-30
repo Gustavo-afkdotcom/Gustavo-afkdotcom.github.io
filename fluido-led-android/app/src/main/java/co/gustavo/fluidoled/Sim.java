@@ -783,7 +783,7 @@ public final class Sim {
     /** Tres toques con un dedo: pides la bola en ese lugar. */
     public synchronized void spawnBall(float sx, float sy) {
         hX = Math.max(2, Math.min(WW - 2, toWX(sx))); hY = Math.max(2, Math.min(WH - 2, toWY(sy)));
-        if (aq.any() && !aq.hidden && (ballSt == B_HOLE || ballSt == B_FREE)) { aq.fetchBall(true); return; }   // un pez te la trae
+        if (aq.any() && (ballSt == B_HOLE || ballSt == B_FREE)) { aq.fetchBall(true); return; }   // un pez te la trae
         if (ballSt == B_HOLE) return;                                // está en la cámara y aún no hay pez: ya va a salir
         if (ballSt == B_CARRY) { aq.wantDeliver = true; return; }
         if (ballSt == B_FREE) { launch(bX, bY); return; }            // la bola ya está afuera: un golpe hacia la huella
