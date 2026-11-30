@@ -523,7 +523,9 @@ public final class Sim {
         return (drD[o] * (1 - tx) + drD[o + 1] * tx) * (1 - ty) + (drD[o + cols] * (1 - tx) + drD[o + cols + 1] * tx) * ty;
     }
     boolean hasStatic() { return ckOn || drAny; }
-    float sdfStatic(float x, float y) { float a = ckOn && !clockAnim ? sdfClock(x, y) : 99, b = drAny ? sdfDraw(x, y) : 99; return Math.min(a, b); }
+    /** En la pantalla de bloqueo del fondo no se dibuja la hora (ya está la del sistema); al desbloquear sube flotando. */
+    boolean clockShown() { return ckOn && !(clockBottom && !gameMode && !clockAnim); }
+    float sdfStatic(float x, float y) { float a = clockShown() && !clockAnim ? sdfClock(x, y) : 99, b = drAny ? sdfDraw(x, y) : 99; return Math.min(a, b); }
 
     // ---------------- paso de simulación ----------------
     void buildGrid() {
@@ -871,14 +873,19 @@ public final class Sim {
                 }
             }
         }
-        aq.step();
+        try { aq.step(); } catch (Throwable e) { lifeError = describe(e); }
+    }
+    public volatile String lifeError = "";
+    static String describe(Throwable e) {
+        StackTraceElement[] st = e.getStackTrace();
+        return e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "") + (st.length > 0 ? " @ " + st[0].getFileName() + ":" + st[0].getLineNumber() : "");
     }
     /** El acuario se guarda para que no se pierda al reiniciar el fondo o el cel. */
     public synchronized String petState() { return aq.save(); }
     public synchronized void restorePet(String st) { aq.load(st); }
     /** Pinta el pez y la bola en los LEDs (el pez nada por detrás de la hora). */
     void markLife(float lw, float lh) {
-        aq.mark(overlay, lw, lh);
+        try { aq.mark(overlay, lw, lh); } catch (Throwable e) { lifeError = describe(e); }
         if (ballSt == B_LAUNCH || ballSt == B_FREE || ballSt == B_CARRY) {
             int lx = (int) (bX / lw), ly = (int) (bY / lh);
             if (lx >= 0 && ly >= 0 && lx < cols && ly < rows) overlay[ly * cols + lx] = 9;
@@ -1406,7 +1413,7 @@ public final class Sim {
             float wx = (x + .5f) * lw, wy = (y + .5f) * lh;
             float v = hasB ? sdfShapes(wx, wy) : 1e9f;
             if (drAny && drG[id] != 0) v = -1e6f;
-            if (ckOn && (clockAnim ? animMask[id] != 0 : sdfClock(wx, wy) < 0)) v = -2e6f;
+            if (ckOn && (clockAnim ? animMask[id] != 0 : clockShown() && sdfClock(wx, wy) < 0)) v = -2e6f;
             if (!clockAnim && gameMode) for (int h = 0; h < holes.length; h += 2)
                 if (Math.abs(wx - holes[h]) < holeHX && Math.abs(wy - holes[h + 1]) < holeHY) { v = -3e6f; break; }
             shp[id] = v;

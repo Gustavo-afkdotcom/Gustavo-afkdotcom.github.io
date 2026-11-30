@@ -52,7 +52,7 @@ public class FluidoWallpaper extends WallpaperService {
                 o.put("t", System.currentTimeMillis()); o.put("touch", nTouch); o.put("cmd", nCommand); o.put("lastCmd", lastCommand);
                 o.put("back", nBackTap); o.put("fig", nFigureTap); o.put("peak", Math.round(taps.peak * 10) / 10f);
                 o.put("th", Math.round(taps.threshold() * 10) / 10f); o.put("rate", Math.round(taps.rate));
-                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 37); o.put("vib", nVib + (vibErr.isEmpty() ? "" : " (" + vibErr + ")")); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.aq.fish.size() + " peces, " + sim.aq.eggs.size() + " huevos"); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
+                o.put("shape", cfg != null ? cfg.shape : "?"); o.put("mode", cfg != null ? cfg.mode : "?"); o.put("ver", 38); o.put("vib", nVib + (vibErr.isEmpty() ? "" : " (" + vibErr + ")")); o.put("backIgn", nIgnoredBack); o.put("ball", new String[]{"no hay", "volando", "afuera", "en la cámara", "en la boca del pez"}[Math.max(0, Math.min(4, sim.ballSt))]); o.put("fish", sim.aq.fish.size() + " peces, " + sim.aq.eggs.size() + " huevos" + (sim.aq.hidden ? " (escondidos)" : "")); o.put("err", sim.lifeError); o.put("cam", Math.round(sim.camSX) + "," + Math.round(sim.camSY) + " r" + Math.round(sim.camSR)); o.put("grav", nGrav); o.put("maxPtr", maxPtr); o.put("cancel", nCancel); o.put("seq", gestLog.toString()); o.put("lastTouch", lastTouchInfo);
                 Store.prefs(FluidoWallpaper.this).edit().putString(Store.KEY_DIAG, o.toString()).apply();
             } catch (Exception ignored) {}
         }
@@ -93,7 +93,11 @@ public class FluidoWallpaper extends WallpaperService {
             } catch (Exception e) { vibErr = e.getClass().getSimpleName(); }
         }
         private boolean petLoaded; private long lastPetSave;
-        private void savePet() { Store.prefs(FluidoWallpaper.this).edit().putString("pet", sim.petState()).putString("acuario", sim.aq.info()).apply(); }
+        private void savePet() {
+            try { String st, info; synchronized (sim) { st = sim.petState(); info = sim.aq.info(); }
+                Store.prefs(FluidoWallpaper.this).edit().putString("pet", st).putString("acuario", info).apply();
+            } catch (Throwable e) { sim.lifeError = Sim.describe(e); }
+        }
         private void toast(String t) {
             new Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(getApplicationContext(), t, android.widget.Toast.LENGTH_SHORT).show());
         }
@@ -129,9 +133,14 @@ public class FluidoWallpaper extends WallpaperService {
             if (v) {
                 // al encender la pantalla: nueva combinación o la siguiente favorita (si ese es el modo)
                 if (cfg != null && !"fija".equals(cfg.estetica) && SystemClock.uptimeMillis() - hiddenAt > 1500 && hiddenAt > 0) { active = pickVariation(); applyPending = true; }
+                checkLock();
                 registerSensors();
                 startLoop();
             } else {
+                try {   // la pantalla se apagó: lo próximo que se ve es la pantalla de bloqueo (sin hora)
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null && !pm.isInteractive()) sim.setClockBottom(true);
+                } catch (Exception ignored) {}
                 sensors.unregisterListener(this);
                 if (petLoaded) savePet();
                 hiddenAt = SystemClock.uptimeMillis();
@@ -139,6 +148,9 @@ public class FluidoWallpaper extends WallpaperService {
             }
         }
 
+        private void checkLock() {
+            try { KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE); sim.setClockBottom(km != null && km.isKeyguardLocked()); lastLockCheck = SystemClock.uptimeMillis(); } catch (Exception ignored) {}
+        }
         private long lastGravEvt, lastReReg; private int nGrav;
         private void registerSensors() {
             sensors.unregisterListener(this);
@@ -197,7 +209,7 @@ public class FluidoWallpaper extends WallpaperService {
             if (now - lastLockCheck > 300) {      // en la pantalla de bloqueo la hora va abajo (arriba la tapan las notificaciones)
                 lastLockCheck = now;
                 KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                sim.setClockBottom(km != null && km.isKeyguardLocked());
+                sim.setClockBottom(km != null && km.isKeyguardLocked());   // bloqueo: sin hora; al desbloquear sube desde abajo
             }
             Canvas c = null;
             try {

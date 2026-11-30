@@ -1167,7 +1167,9 @@ function showDiag() {
     '\nToques cancelados por el sistema: ' + (d.cancel ?? '?') +
     '\nÚltimo toque: ' + (d.lastTouch || '—') +
     '\nInclinación (lecturas): ' + (d.grav ?? '?') +
-    '\nGestos contados (el más reciente arriba):\n' + (d.seq || '—');
+    '\nGestos contados (el más reciente arriba):\n' + (d.seq || '—').split('\n').slice(0, 6).join('\n') +
+    '\n— Versión del fondo: ' + (d.ver ?? '?') + ' · Bola: ' + (d.ball || '?') + ' · Peces: ' + (d.fish || '?') +
+    '\n— Cámara en: ' + (d.cam || '?') + (d.err ? '\n— ERROR: ' + d.err : '');
 }
 let diagTimer = 0;
 function openPanel() { buildPanel(); panel.classList.add('open'); hideHint(); showDiag(); clearInterval(diagTimer); diagTimer = setInterval(showDiag, 1000); }

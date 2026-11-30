@@ -362,7 +362,7 @@ final class Aquarium {
             int x0 = Math.max(0, (int) ((f.x - R) / lw)), x1 = Math.min(cols - 1, (int) ((f.x + R) / lw)), y0 = Math.max(0, (int) ((f.y - R) / lh)), y1 = Math.min(rows - 1, (int) ((f.y + R) / lh));
             for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
                 float px = (x + .5f) * lw, py = (y + .5f) * lh;
-                if (sdf(f, px, py) < Math.min(lw, lh) * .2f) { int id = y * cols + x; if (ov[id] == 0 && !(s.ckOn && s.sdfClock(px, py) < 0)) ov[id] = (byte) (20 + i); }
+                if (sdf(f, px, py) < Math.min(lw, lh) * .2f) { int id = y * cols + x; if (ov[id] == 0 && !(s.clockShown() && !s.clockAnim && s.sdfClock(px, py) < 0)) ov[id] = (byte) (20 + i); }
             }
         }
         for (Egg e : eggs) { int x = (int) (e.x / lw), y = (int) (e.y / lh); if (x >= 0 && y >= 0 && x < cols && y < rows && ov[y * cols + x] == 0) ov[y * cols + x] = 30; }
